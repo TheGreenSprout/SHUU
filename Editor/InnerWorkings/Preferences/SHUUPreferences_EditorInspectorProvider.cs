@@ -25,7 +25,7 @@ namespace SHUU._Editor.InnerWorkings.Preferences
         public SHUUPreferences_EditorInspectorProvider(string path, SettingsScope scope) : base(path, scope) { }
 
 
-        protected override void Categories()
+        protected override void Categories(SHUUPreferences_EditorInspector preferences)
         {
             DrawCategory("Play Mode Saver",
                 "playModeSaver_enabled",

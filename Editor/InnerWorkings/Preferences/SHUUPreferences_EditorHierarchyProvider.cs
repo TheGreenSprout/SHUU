@@ -25,7 +25,7 @@ namespace SHUU._Editor.InnerWorkings.Preferences
         public SHUUPreferences_EditorHierarchyProvider(string path, SettingsScope scope) : base(path, scope) { }
 
 
-        protected override void Categories()
+        protected override void Categories(SHUUPreferences_EditorHierarchy preferences)
         {
             DrawCategory("Scene Switcher",
                 "sceneSwitcher_enabled");

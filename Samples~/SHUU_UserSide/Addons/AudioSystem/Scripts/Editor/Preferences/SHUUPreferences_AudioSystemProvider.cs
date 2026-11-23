@@ -27,7 +27,7 @@ namespace SHUU.UserSide.Addons.AudioSystem._Editor.Preferences
         public SHUUPreferences_AudioSystemProvider(string path, SettingsScope scope) : base(path, scope) { }
 
 
-        protected override void Categories()
+        protected override void Categories(SHUUPreferences_AudioSystem preferences)
         {
             DrawCategory("Audio System",
                 "codeGeneration_assetPath");

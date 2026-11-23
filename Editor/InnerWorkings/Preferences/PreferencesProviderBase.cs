@@ -112,7 +112,7 @@ namespace SHUU._Editor.InnerWorkings.Preferences
             float previousLabelWidth = EditorGUIUtility.labelWidth;
             EditorGUIUtility.labelWidth = 400f;
 
-            try { Categories(); }
+            try { Categories(Preferences()); }
             finally { EditorGUIUtility.labelWidth = previousLabelWidth; }
 
             serializedObject.ApplyModifiedProperties();
@@ -121,7 +121,7 @@ namespace SHUU._Editor.InnerWorkings.Preferences
             #endregion
         }
 
-        protected abstract void Categories();
+        protected abstract void Categories(TBase preferences);
         #endregion
 
 
@@ -141,6 +141,25 @@ namespace SHUU._Editor.InnerWorkings.Preferences
 
                     if (property != null) DrawInputProperty(new GUIContent(property.displayName, property.tooltip), property);
                 }
+            }, "box");
+        }
+
+        protected void DrawCategory(string title, Action additionalLogic, params string[] properties)
+        {
+            Space(10);
+
+            Vertical(() =>
+            {
+                DrawLabel(title, EditorStyles.boldLabel);
+
+                foreach (string propertyName in properties)
+                {
+                    SerializedProperty property = serializedObject.FindProperty(propertyName);
+
+                    if (property != null) DrawInputProperty(new GUIContent(property.displayName, property.tooltip), property);
+                }
+
+                additionalLogic?.Invoke();
             }, "box");
         }
 

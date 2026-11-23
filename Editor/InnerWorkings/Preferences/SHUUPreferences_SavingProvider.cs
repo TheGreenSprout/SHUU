@@ -25,7 +25,7 @@ namespace SHUU._Editor.InnerWorkings.Preferences
         public SHUUPreferences_SavingProvider(string path, SettingsScope scope) : base(path, scope) { }
 
 
-        protected override void Categories()
+        protected override void Categories(SHUUPreferences_Saving preferences)
         {
             DrawCategory("Saving",
                 "debugLogEmission",

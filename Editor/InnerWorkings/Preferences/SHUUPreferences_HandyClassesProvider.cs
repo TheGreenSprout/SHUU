@@ -25,7 +25,7 @@ namespace SHUU._Editor.InnerWorkings.Preferences
         public SHUUPreferences_HandyClassesProvider(string path, SettingsScope scope) : base(path, scope) { }
 
 
-        protected override void Categories()
+        protected override void Categories(SHUUPreferences_HandyClasses preferences)
         {
             DrawCategory("Handy Classes",
                 "singleton_debugLogEmission");

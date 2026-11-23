@@ -25,7 +25,7 @@ namespace SHUU._Editor.InnerWorkings.Preferences
         public SHUUPreferences_DataManagerProvider(string path, SettingsScope scope) : base(path, scope) { }
 
 
-        protected override void Categories()
+        protected override void Categories(SHUUPreferences_DataManager preferences)
         {
             DrawCategory("Data Manager",
                 "debugLogEmission",

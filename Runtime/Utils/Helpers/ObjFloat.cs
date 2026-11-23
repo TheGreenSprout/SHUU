@@ -8,7 +8,6 @@ using SHUU.InnerWorkings.Preferences;
 
 namespace SHUU.Utils.UI
 {
-    [DisallowMultipleComponent, HideScriptField, AddComponentMenu("SHUU/UI/UI Float")]
     public class ObjFloat : MonoBehaviour
     {
         #region Variables
