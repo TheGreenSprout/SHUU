@@ -5,7 +5,6 @@ using UnityEditor;
 using System.Linq;
 using UnityEngine.UI;
 using System.Text;
-using UnityEngine.InputSystem;
 
 namespace SHUU.Utils.Helpers
 {
@@ -543,7 +542,14 @@ namespace SHUU.Utils.Helpers
 
 
         #region Layers
-        public static int ToLayerIndex(this LayerMask mask) => Mathf.RoundToInt(Mathf.Log(mask.value, 2));
+        public static int ToLayerIndex(this LayerMask mask)
+        {
+            int value = mask.value;
+
+            if (value <= 0 || (value & (value - 1)) != 0) Debug.LogError("[HandyFunctions] LayerMask does not represent a single layer. It must have exactly one bit set.");
+
+            return Mathf.RoundToInt(Mathf.Log(value, 2f));
+        }
 
         public static bool Contains(this LayerMask mask, int layer) => (mask.value & (1 << layer)) != 0;
         #endregion
