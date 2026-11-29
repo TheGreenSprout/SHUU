@@ -548,11 +548,23 @@ namespace SHUU.Utils.Helpers
         #region Layers
         public static int ToLayerIndex(this LayerMask mask)
         {
-            int value = mask.value;
+            uint value = unchecked((uint)mask.value);
 
-            if (value <= 0 || (value & (value - 1)) != 0) Debug.LogError("[HandyFunctions] LayerMask does not represent a single layer. It must have exactly one bit set.");
+            if (value == 0 || (value & (value - 1)) != 0)
+            {
+                Debug.LogError("[HandyFunctions] LayerMask does not represent a single layer.");
+                return -1;
+            }
 
-            return Mathf.RoundToInt(Mathf.Log(value, 2f));
+            int index = 0;
+
+            while ((value & 1u) == 0)
+            {
+                value >>= 1;
+                index++;
+            }
+
+            return index;
         }
 
         public static bool Contains(this LayerMask mask, int layer) => (mask.value & (1 << layer)) != 0;
