@@ -6,6 +6,10 @@ using System.Linq;
 using UnityEngine.UI;
 using System.Text;
 
+#if !ENABLE_LEGACY_INPUT_MANAGER && ENABLE_INPUT_SYSTEM
+using UnityEngine.InputSystem;
+#endif
+
 namespace SHUU.Utils.Helpers
 {
     #region XML doc
@@ -687,8 +691,10 @@ namespace SHUU.Utils.Helpers
 
 #if ENABLE_LEGACY_INPUT_MANAGER
             mousePos = Input.mousePosition;
+#elif ENABLE_INPUT_SYSTEM
+            mousePos = Mouse.current != null ? Mouse.current.position.ReadValue() : Vector2.zero;
 #else
-            mousePos = Mouse.current.position.ReadValue();
+            mousePos = Vector2.zero;
 #endif
 
             RectTransformUtility.ScreenPointToLocalPointInRectangle(canvasRect, mousePos, cam, out mousePos);
