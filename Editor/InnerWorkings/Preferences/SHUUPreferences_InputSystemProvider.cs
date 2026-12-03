@@ -32,6 +32,21 @@ namespace SHUU._Editor.InnerWorkings.Preferences
                 "codeGeneration_assetPath",
                 "debugLogEmission",
                 "mapDisabledWarning_debugLogEmission");
+
+            bool usePathsAsset = string.IsNullOrEmpty(FindProperty("bindingsFolder")?.stringValue);
+
+            DrawCategory("Rebinding", () =>
+            {
+                if (usePathsAsset)
+                {
+                    DrawProperty("bindingsFilePathsAsset");
+                    DrawProperty("bindingsFilePath_ID");
+                }
+
+                DrawProperty("bindingsFileName");
+            },
+                "persistBindings",
+                "bindingsFolder");
         }
         #endregion
     }

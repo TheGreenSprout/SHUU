@@ -1,6 +1,7 @@
 using UnityEngine;
 
 using SHUU.Utils.SettingsSystem;
+using SHUU.Utils.Helpers.ScriptableObjects;
 
 namespace SHUU.InnerWorkings.Preferences
 {
@@ -16,6 +17,17 @@ namespace SHUU.InnerWorkings.Preferences
 
 
         public bool debugLogEmission = false;     
+
+
+
+        [Tooltip("Folder the settings files go in (one per atlas, named after it), inside Application.persistentDataPath (an absolute path works too). Empty = the folder from the paths asset below.")]
+        public string settingsFolder = "";
+
+        [Tooltip("Paths asset the folder comes from while Settings Folder is empty. Empty = SHUU's own (SHUU_CustomFilePathsAsset).")]
+        public CustomFilePathsAsset settingsFilePathsAsset;
+
+        [Tooltip("Id of the folder inside the paths asset.")]
+        public string settingsFilePath_ID = "Settings";
         #endregion
     }
 }

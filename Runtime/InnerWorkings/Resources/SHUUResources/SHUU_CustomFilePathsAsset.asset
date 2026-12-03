@@ -32,3 +32,13 @@ MonoBehaviour:
     application_persistentDataPath: 1
     startPoints:
     - DevConsole
+  - id: InputBindings
+    path: Input
+    application_persistentDataPath: 1
+    startPoints:
+    - General
+  - id: Settings
+    path: Settings
+    application_persistentDataPath: 1
+    startPoints:
+    - General

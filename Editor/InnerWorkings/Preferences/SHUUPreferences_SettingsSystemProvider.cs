@@ -31,6 +31,17 @@ namespace SHUU._Editor.InnerWorkings.Preferences
                 "defaultAsset",
                 "codeGeneration_assetPath",
                 "debugLogEmission");
+
+            bool usePathsAsset = string.IsNullOrEmpty(FindProperty("settingsFolder")?.stringValue);
+
+            DrawCategory("Saving", () =>
+            {
+                if (!usePathsAsset) return;
+
+                DrawProperty("settingsFilePathsAsset");
+                DrawProperty("settingsFilePath_ID");
+            },
+                "settingsFolder");
         }
         #endregion
     }

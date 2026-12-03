@@ -1,6 +1,9 @@
 using UnityEngine;
 using UnityEngine.InputSystem;
 
+using SHUU.Utils.Helpers.ScriptableObjects;
+using SHUU.Utils.InputSystem;
+
 namespace SHUU.InnerWorkings.Preferences
 {
     //[CreateAssetMenu(fileName = nameof(SHUUPreferences_InputSystem), menuName = "SHUU/InnerWorkings/Preferences/SHUUPreferences_InputSystem")]
@@ -17,6 +20,23 @@ namespace SHUU.InnerWorkings.Preferences
 
         [SerializeField] private bool _mapDisabledWarning_debugLogEmission = false;
         public bool mapDisabledWarning_debugLogEmission => debugLogEmission && _mapDisabledWarning_debugLogEmission;     
+
+
+        [Tooltip("Keep binding changes (rebinds, added and cleared bindings) in a file between sessions: SHUU_Input saves them whenever it changes a binding, and loads them at startup.\n\nOff = never.\nBuild = only in builds.\nAlways = in builds and while playing in the editor (the editor uses the same file a build on this computer would).")]
+        public BindingsPersistMode persistBindings = BindingsPersistMode.Always;
+
+
+        [Tooltip("Folder the file goes in, inside Application.persistentDataPath (an absolute path works too). Empty = the folder from the paths asset below.")]
+        public string bindingsFolder = "";
+
+        [Tooltip("Paths asset the folder comes from while Bindings Folder is empty. Empty = SHUU's own (SHUU_CustomFilePathsAsset).")]
+        public CustomFilePathsAsset bindingsFilePathsAsset;
+
+        [Tooltip("Id of the folder inside the paths asset.")]
+        public string bindingsFilePath_ID = "InputBindings";
+
+        [Tooltip("Name of the file. Each SHUU_PlayerInput gets its own, with \"_P\" + its player index added (InputBindings_P0.json).")]
+        public string bindingsFileName = "InputBindings.json";
         #endregion
     }
 }

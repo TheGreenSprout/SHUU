@@ -1,8 +1,10 @@
 using System;
 using System.Collections.Generic;
+using Newtonsoft.Json;
 using UnityEngine;
 
 using SHUU.Utils.Helpers;
+using SHUU.InnerWorkings;
 using SHUU.InnerWorkings.Preferences;
 
 namespace SHUU.Utils.SettingsSystem
@@ -47,6 +49,19 @@ namespace SHUU.Utils.SettingsSystem
         protected override SettingsAtlas obj => this;
         
         protected override string id => name;
+
+
+        [JsonIgnore] protected override string filePath
+        {
+            get
+            {
+                SHUUPreferences_SettingsSystem preferences = SHUUPreferences_SettingsSystem.Instance;
+
+                if (preferences == null) return SHUU_PackageUtils.ResolveFilePath(null, null, "Settings", $"{id}.json", "SettingsAtlas");
+
+                return SHUU_PackageUtils.ResolveFilePath(preferences.settingsFolder, preferences.settingsFilePathsAsset, preferences.settingsFilePath_ID, $"{id}.json", "SettingsAtlas");
+            }
+        }
         #endregion
 
 

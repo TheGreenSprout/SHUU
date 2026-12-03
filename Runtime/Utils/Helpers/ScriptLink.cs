@@ -45,13 +45,17 @@ namespace SHUU.Utils.Helpers
         [SerializeField] private MonoBehaviour source;
 
         [Tooltip("Copy Values: this object gets its own copy of the script with the same inspector values.\nShare Instance: this object uses the source instance itself, private state included. The script still only runs on the source's object (its Update, transform and collisions are the source's).")]
-        [ValidateInput(nameof(HasNoLeftoverCopy), "This object still has its own copy from Copy Values mode. It runs separately, and GetComponentOrLinked<T>() finds it before the shared source.")]
+        [ValidateInput(nameof(HasNoLeftoverCopy), "This object still has a copy it no longer uses (from Copy Values mode, or made for an earlier source). It runs on its own, and GetComponentOrLinked<T>() can find it before the linked script. Remove it with Remove Leftover Copy.")]
         [SerializeField] private LinkMode mode = LinkMode.CopyValues;
 
 
         [Tooltip("When values get copied in play mode (in edit mode they're always kept in sync).\nOn Awake: once, at start.\nLive: every time the source's values change.\nManual: only when CopyNow() is called.")]
         [ShowIf(nameof(IsCopyMode))]
         [SerializeField] private CopyTiming runtimeCopy = CopyTiming.OnAwake;
+
+        [Tooltip("Seconds between checks for changes in Live mode (unscaled time). 0 = every frame.\nEach check turns the whole source into JSON, so a small delay saves a lot with big scripts or many links.")]
+        [ShowIf(nameof(IsLiveMode)), Min(0f)]
+        [SerializeField] private float liveCheckInterval = 0f;
 
         [Tooltip("References to the source's own object or its children (its Rigidbody, a child Transform...) get pointed at the matching ones on this object instead.")]
         [ShowIf(nameof(IsCopyMode))]
@@ -65,6 +69,9 @@ namespace SHUU.Utils.Helpers
         [ShowIf(nameof(IsCopyMode)), ReadOnly]
         [SerializeField] private MonoBehaviour localCopy;
 
+        [SerializeField, HideInInspector] private List<MonoBehaviour> leftoverCopies = new List<MonoBehaviour>();
+
+
 
         public MonoBehaviour Source => source;
         public LinkMode Mode => mode;
@@ -73,18 +80,25 @@ namespace SHUU.Utils.Helpers
         public MonoBehaviour Target => mode == LinkMode.ShareInstance ? source : localCopy;
 
 
+
+        // Internal
         private string lastSourceJson;
+        [NonSerialized] private float nextLiveCheck;
 #if UNITY_EDITOR
         private string lastCopyJson;
         [NonSerialized] private int pendingCopyUndoGroup = -1;
+        [NonSerialized] private MonoBehaviour lockedCopy;
+
+        [NonSerialized] private int lastSourceDirtyCount = -1;
+        [NonSerialized] private int lastCopyDirtyCount = -1;
 #endif
-        private MonoBehaviour lockedCopy;
         private bool warnedMissingMatch;
 
 
         private static readonly List<ScriptLink> LinkBuffer = new List<ScriptLink>();
         private static readonly List<Component> ComponentBuffer = new List<Component>();
         private static readonly List<Transform> PathBuffer = new List<Transform>();
+        private static readonly List<MonoBehaviour> RemovalBuffer = new List<MonoBehaviour>();
         #endregion
 
 
@@ -105,8 +119,9 @@ namespace SHUU.Utils.Helpers
         {
 #if UNITY_EDITOR
             EditorLinks.Add(this);
+            MarkForResync();
 #endif
-            RefreshLock(true);
+            RefreshLock();
         }
 
         private void OnDisable()
@@ -114,8 +129,17 @@ namespace SHUU.Utils.Helpers
 #if UNITY_EDITOR
             EditorLinks.Remove(this);
 #endif
-            RefreshLock(false);
+            RefreshLock();
         }
+
+#if UNITY_EDITOR
+        private void OnDestroy()
+        {
+            if (lockedCopy != null) ReleaseLock(lockedCopy);
+
+            lockedCopy = null;
+        }
+#endif
 
 
 #if UNITY_EDITOR
@@ -139,6 +163,13 @@ namespace SHUU.Utils.Helpers
             if (!Application.isPlaying || mode != LinkMode.CopyValues || runtimeCopy != CopyTiming.Live) return;
             if (!HasValidSource || localCopy == null) return;
 
+            if (liveCheckInterval > 0f)
+            {
+                if (Time.unscaledTime < nextLiveCheck) return;
+
+                nextLiveCheck = Time.unscaledTime + liveCheckInterval;
+            }
+
             string sourceJson = JsonUtility.ToJson(source);
 
             if (sourceJson != lastSourceJson) WriteCopy(sourceJson);
@@ -148,12 +179,6 @@ namespace SHUU.Utils.Helpers
 
 
         #region Public API
-        #region XML doc
-        /// <summary>
-        /// Points this link at a new source, from code.
-        /// In CopyValues mode the values are copied straight away (a local copy is added if there isn't one).
-        /// </summary>
-        #endregion
         public void Link(MonoBehaviour newSource, LinkMode newMode)
         {
             source = newSource;
@@ -164,12 +189,6 @@ namespace SHUU.Utils.Helpers
             if (mode == LinkMode.CopyValues) CopyNow();
         }
 
-        #region XML doc
-        /// <summary>
-        /// Makes sure this object has its own instance of the source's script to copy into, adding one if needed.
-        /// At runtime the added copy's Awake/OnEnable run before any values are copied into it.
-        /// </summary>
-        #endregion
         public MonoBehaviour EnsureLocalCopy()
         {
             if (mode != LinkMode.CopyValues || !HasValidSource) return null;
@@ -184,16 +203,11 @@ namespace SHUU.Utils.Helpers
                 if (localCopy == null) Debug.LogWarning($"[SHUU] ScriptLink on '{name}' couldn't add a {source.GetType().Name} to this object.", this);
             }
 
-            RefreshLock(isActiveAndEnabled);
+            RefreshLock();
 
             return localCopy;
         }
 
-        #region XML doc
-        /// <summary>
-        /// Copies the source's serialized values into the local copy right now.
-        /// </summary>
-        #endregion
         [Button, LabelText("Copy Now"), ShowIf(nameof(CanCopyNow))]
         public void CopyNow()
         {
@@ -204,12 +218,57 @@ namespace SHUU.Utils.Helpers
         }
 
 
-        #region XML doc
-        /// <summary>
-        /// Looks for a <typeparamref name="T"/> on the object itself first; if there isn't one,
-        /// returns the <typeparamref name="T"/> that an enabled ScriptLink on it points at (shared or copied).
-        /// </summary>
-        #endregion
+        [Button, LabelText("Remove Leftover Copy"), ShowIf(nameof(HasLeftoverCopy))]
+        public void RemoveLeftoverCopies()
+        {
+            RemovalBuffer.Clear();
+
+            if (mode == LinkMode.ShareInstance && localCopy != null) RemovalBuffer.Add(localCopy);
+
+            foreach (MonoBehaviour copy in leftoverCopies)
+                if (copy != null && !RemovalBuffer.Contains(copy)) RemovalBuffer.Add(copy);
+
+            if (RemovalBuffer.Count == 0) return;
+
+
+#if UNITY_EDITOR
+            bool undoable = !Application.isPlaying;
+            int group = -1;
+
+            if (undoable)
+            {
+                Undo.SetCurrentGroupName("Remove Leftover Copy");
+                group = Undo.GetCurrentGroup();
+
+                Undo.RecordObject(this, "Remove Leftover Copy");
+            }
+#endif
+
+            if (mode == LinkMode.ShareInstance) localCopy = null;
+            leftoverCopies.Clear();
+
+            RefreshLock();
+
+            foreach (MonoBehaviour copy in RemovalBuffer)
+            {
+#if UNITY_EDITOR
+                if (undoable)
+                {
+                    Undo.DestroyObjectImmediate(copy);
+                    continue;
+                }
+#endif
+                Destroy(copy);
+            }
+
+            RemovalBuffer.Clear();
+
+#if UNITY_EDITOR
+            if (undoable) Undo.CollapseUndoOperations(group);
+#endif
+        }
+
+
         public static bool TryGetLinked<T>(GameObject obj, out T result) where T : class
         {
             if (obj.TryGetComponent(out result)) return true;
@@ -238,69 +297,19 @@ namespace SHUU.Utils.Helpers
 
 
 
-        #region Inspector
-        private bool IsCopyMode => mode == LinkMode.CopyValues;
-        private bool NeedsLocalCopy => IsCopyMode && HasValidSource && localCopy == null;
-        private bool HasLeftoverCopy => mode == LinkMode.ShareInstance && localCopy != null;
-        private bool CanCopyNow => Application.isPlaying && IsCopyMode;
-
-        private bool HasNoLeftoverCopy(object _) => !HasLeftoverCopy;
-
-        private bool SourceRunsInScene(object _)
-        {
-#if UNITY_EDITOR
-            return mode != LinkMode.ShareInstance || source == null || !EditorUtility.IsPersistent(source);
-#else
-            return true;
-#endif
-        }
-
-
-#if UNITY_EDITOR
-        [Button, LabelText("Remove Local Copy"), ShowIf(nameof(HasLeftoverCopy))]
-        private void RemoveLocalCopy()
-        {
-            if (localCopy == null) return;
-
-            MonoBehaviour copy = localCopy;
-
-            Undo.SetCurrentGroupName("Remove Local Copy");
-            int group = Undo.GetCurrentGroup();
-
-            Undo.RecordObject(this, "Remove Local Copy");
-            localCopy = null;
-            RefreshLock(isActiveAndEnabled);
-
-            Undo.DestroyObjectImmediate(copy);
-
-            Undo.CollapseUndoOperations(group);
-        }
-
-
-        private void CreateMissingCopy()
-        {
-            int undoGroup = pendingCopyUndoGroup;
-            pendingCopyUndoGroup = -1;
-
-            if (this == null || Application.isPlaying || EditorUtility.IsPersistent(this) || !gameObject.scene.IsValid()) return;
-            if (!NeedsLocalCopy) return;
-
-            EnsureLocalCopy();
-            CopyNow();
-
-            if (undoGroup >= 0) Undo.CollapseUndoOperations(undoGroup);
-        }
-#endif
-        #endregion
-
-
-
         #region Logic
+
+        #region Properties
         private bool HasValidSource => source != null && !(source is ScriptLink);
+        #endregion
 
 
         private void Sanitize()
         {
+#if UNITY_EDITOR
+            MonoBehaviour previousCopy = localCopy;
+#endif
+
             if (source is ScriptLink otherLink) source = FirstLinkableScript(otherLink.gameObject);
 
             if (source != null && source == localCopy)
@@ -310,24 +319,36 @@ namespace SHUU.Utils.Helpers
                 source = null;
             }
 
-            if (localCopy != null && (source == null || localCopy.GetType() != source.GetType())) localCopy = null;
+            leftoverCopies ??= new List<MonoBehaviour>();
+
+            if (localCopy != null && (source == null || localCopy.GetType() != source.GetType()))
+            {
+                if (!leftoverCopies.Contains(localCopy)) leftoverCopies.Add(localCopy);
+
+                localCopy = null;
+            }
+
             if (mode == LinkMode.CopyValues && localCopy == null) localCopy = FindExistingCopy();
+
+            for (int i = leftoverCopies.Count - 1; i >= 0; i--)
+                if (leftoverCopies[i] == null || leftoverCopies[i] == localCopy) leftoverCopies.RemoveAt(i);
 
             lastSourceJson = null;
 #if UNITY_EDITOR
             lastCopyJson = null;
+            lastSourceDirtyCount = -1;
+
+            if (previousCopy != null && previousCopy != localCopy) ReleaseLock(previousCopy);
 #endif
             warnedMissingMatch = false;
 
-            RefreshLock(isActiveAndEnabled);
+            RefreshLock();
         }
 
         private static MonoBehaviour FirstLinkableScript(GameObject obj)
         {
             foreach (MonoBehaviour script in obj.GetComponents<MonoBehaviour>())
-            {
                 if (script != null && !(script is ScriptLink)) return script;
-            }
 
             return null;
         }
@@ -354,9 +375,7 @@ namespace SHUU.Utils.Helpers
         private bool IsClaimedByOtherLink(Component candidate)
         {
             foreach (ScriptLink link in LinkBuffer)
-            {
-                if (link != this && link.localCopy == candidate) return true;
-            }
+                if (link != this && (link.localCopy == candidate || link.leftoverCopies.Contains((MonoBehaviour)candidate))) return true;
 
             return false;
         }
@@ -391,25 +410,36 @@ namespace SHUU.Utils.Helpers
 
             lastCopyJson = JsonUtility.ToJson(localCopy);
 
-            if (lastCopyJson == before) return;
+            if (lastCopyJson != before)
+            {
+                EditorUtility.SetDirty(localCopy);
+                PrefabUtility.RecordPrefabInstancePropertyModifications(localCopy);
+            }
 
-            EditorUtility.SetDirty(localCopy);
-            PrefabUtility.RecordPrefabInstancePropertyModifications(localCopy);
+            lastSourceDirtyCount = EditorUtility.GetDirtyCount(source);
+            lastCopyDirtyCount = EditorUtility.GetDirtyCount(localCopy);
 #endif
         }
 
 
-        private void RefreshLock(bool linkActive)
-        {
-            MonoBehaviour wanted = linkActive && lockLocalCopy && mode == LinkMode.CopyValues ? localCopy : null;
+        private MonoBehaviour CopyToLock => enabled && lockLocalCopy && mode == LinkMode.CopyValues ? localCopy : null;
 
-            if (lockedCopy != null && lockedCopy != wanted) lockedCopy.hideFlags &= ~HideFlags.NotEditable;
+        private void RefreshLock()
+        {
+#if UNITY_EDITOR
+            MonoBehaviour wanted = CopyToLock;
+
+            if (lockedCopy != null && lockedCopy != wanted) ReleaseLock(lockedCopy);
+            if (wanted == null && localCopy != null) ReleaseLock(localCopy);
 
             lockedCopy = wanted;
 
-            if (wanted != null) wanted.hideFlags |= HideFlags.NotEditable;
+            if (wanted == null) return;
+
+            LockOwners[wanted] = this;
+            SetLocked(wanted, true);
+#endif
         }
-        #endregion
 
 
 
@@ -464,9 +494,7 @@ namespace SHUU.Utils.Helpers
             Transform current = matchRoot;
 
             for (int i = PathBuffer.Count - 1; i >= 0 && current != null; i--)
-            {
                 current = NthChildNamed(current, PathBuffer[i].name, SameNameIndex(PathBuffer[i]));
-            }
 
             return current;
         }
@@ -478,9 +506,7 @@ namespace SHUU.Utils.Helpers
             int index = 0;
 
             for (int i = 0; i < siblingIndex; i++)
-            {
                 if (parent.GetChild(i).name == t.name) index++;
-            }
 
             return index;
         }
@@ -535,7 +561,21 @@ namespace SHUU.Utils.Helpers
         {
             private const int MaxDepth = 10;
 
-            private static readonly Dictionary<Type, FieldInfo[]> FieldCache = new Dictionary<Type, FieldInfo[]>();
+            private readonly struct RemapField
+            {
+                public readonly FieldInfo info;
+                public readonly bool byReference;
+
+
+                public RemapField(FieldInfo info, bool byReference)
+                {
+                    this.info = info;
+                    this.byReference = byReference;
+                }
+            }
+
+
+            private static readonly Dictionary<Type, RemapField[]> FieldCache = new Dictionary<Type, RemapField[]>();
             private static readonly Dictionary<Type, bool> MayHoldCache = new Dictionary<Type, bool>();
             private static readonly HashSet<object> Visited = new HashSet<object>(ReferenceComparer.Instance);
 
@@ -558,16 +598,16 @@ namespace SHUU.Utils.Helpers
 
             private static void RemapFields(object owner, int depth)
             {
-                foreach (FieldInfo field in FieldsThatMayHoldReferences(owner.GetType()))
+                foreach (RemapField field in FieldsThatMayHoldReferences(owner.GetType()))
                 {
-                    object value = field.GetValue(owner);
-                    object remapped = RemapValue(value, depth);
+                    object value = field.info.GetValue(owner);
+                    object remapped = RemapValue(value, depth, field.byReference);
 
-                    if (!ReferenceEquals(value, remapped) || field.FieldType.IsValueType) field.SetValue(owner, remapped);
+                    if (!ReferenceEquals(value, remapped) || field.info.FieldType.IsValueType) field.info.SetValue(owner, remapped);
                 }
             }
 
-            private static object RemapValue(object value, int depth)
+            private static object RemapValue(object value, int depth, bool byReference)
             {
                 if (value == null) return null;
                 if (value is Object unityObject) return map(unityObject);
@@ -579,12 +619,12 @@ namespace SHUU.Utils.Helpers
 
                 if (value is IList list && ElementTypeOf(type) is Type elementType)
                 {
-                    if (!MayHoldReferences(elementType)) return value;
+                    if (!byReference && !MayHoldReferences(elementType)) return value;
 
                     for (int i = 0; i < list.Count; i++)
                     {
                         object element = list[i];
-                        object remapped = RemapValue(element, depth + 1);
+                        object remapped = RemapValue(element, depth + 1, byReference);
 
                         if (!ReferenceEquals(element, remapped) || (element != null && element.GetType().IsValueType)) list[i] = remapped;
                     }
@@ -610,26 +650,34 @@ namespace SHUU.Utils.Helpers
             {
                 if (MayHoldCache.TryGetValue(type, out bool cached)) return cached;
 
-                MayHoldCache[type] = false;
+                MayHoldCache[type] = true;
 
                 bool result;
 
-                if (type.IsPrimitive || type.IsEnum || type == typeof(string) || type == typeof(decimal)) result = false;
-                else if (typeof(Object).IsAssignableFrom(type)) result = true;
-                else if (ElementTypeOf(type) is Type elementType) result = MayHoldReferences(elementType);
-                else if (type.IsInterface || type.IsAbstract || type == typeof(object)) result = true;
-                else result = FieldsThatMayHoldReferences(type).Length > 0;
+                if (typeof(Object).IsAssignableFrom(type)) result = true;
+                else if (ElementTypeOf(type) is Type elementType) result = ElementTypeOf(elementType) == null && MayHoldReferences(elementType);
+                else result = IsSerializedInline(type) && FieldsThatMayHoldReferences(type).Length > 0;
 
                 MayHoldCache[type] = result;
 
                 return result;
             }
 
-            private static FieldInfo[] FieldsThatMayHoldReferences(Type type)
+            private static bool IsSerializedInline(Type type)
             {
-                if (FieldCache.TryGetValue(type, out FieldInfo[] cached)) return cached;
+                if (type.IsPrimitive || type.IsEnum || type == typeof(string) || type == typeof(decimal)) return false;
+                if (type.IsInterface || type.IsAbstract || type == typeof(object)) return false;
+                if (!type.IsSerializable) return false;
+                if (type.Namespace != null && (type.Namespace == "System" || type.Namespace.StartsWith("System."))) return false;
 
-                var fields = new List<FieldInfo>();
+                return true;
+            }
+
+            private static RemapField[] FieldsThatMayHoldReferences(Type type)
+            {
+                if (FieldCache.TryGetValue(type, out RemapField[] cached)) return cached;
+
+                var fields = new List<RemapField>();
 
                 for (Type t = type; t != null && t != typeof(MonoBehaviour) && t != typeof(object); t = t.BaseType)
                 {
@@ -637,15 +685,15 @@ namespace SHUU.Utils.Helpers
                     {
                         if (field.IsInitOnly || field.IsNotSerialized) continue;
 
-                        bool serializeReference = field.IsDefined(typeof(SerializeReference), true);
+                        bool byReference = field.IsDefined(typeof(SerializeReference), true);
 
-                        if (!field.IsPublic && !serializeReference && !field.IsDefined(typeof(SerializeField), true)) continue;
+                        if (!field.IsPublic && !byReference && !field.IsDefined(typeof(SerializeField), true)) continue;
 
-                        if (serializeReference || MayHoldReferences(field.FieldType)) fields.Add(field);
+                        if (byReference || MayHoldReferences(field.FieldType)) fields.Add(new RemapField(field, byReference));
                     }
                 }
 
-                FieldInfo[] result = fields.ToArray();
+                RemapField[] result = fields.ToArray();
 
                 FieldCache[type] = result;
 
@@ -662,6 +710,59 @@ namespace SHUU.Utils.Helpers
             }
         }
         #endregion
+        
+
+
+        #region Editor
+
+        #region Inspector
+        private bool IsCopyMode => mode == LinkMode.CopyValues;
+        private bool NeedsLocalCopy => IsCopyMode && HasValidSource && localCopy == null;
+        private bool IsLiveMode => IsCopyMode && runtimeCopy == CopyTiming.Live;
+        private bool HasLeftoverCopy => (mode == LinkMode.ShareInstance && localCopy != null) || HasOldSourceCopies;
+
+        private bool HasOldSourceCopies
+        {
+            get
+            {
+                if (leftoverCopies == null) return false;
+
+                foreach (MonoBehaviour copy in leftoverCopies)
+                    if (copy != null) return true;
+
+                return false;
+            }
+        }
+        private bool CanCopyNow => Application.isPlaying && IsCopyMode;
+
+        private bool HasNoLeftoverCopy(object _) => !HasLeftoverCopy;
+
+        private bool SourceRunsInScene(object _)
+        {
+#if UNITY_EDITOR
+            return mode != LinkMode.ShareInstance || source == null || !EditorUtility.IsPersistent(source);
+#else
+            return true;
+#endif
+        }
+
+
+#if UNITY_EDITOR
+        private void CreateMissingCopy()
+        {
+            int undoGroup = pendingCopyUndoGroup;
+            pendingCopyUndoGroup = -1;
+
+            if (this == null || Application.isPlaying || EditorUtility.IsPersistent(this) || !gameObject.scene.IsValid()) return;
+            if (!NeedsLocalCopy) return;
+
+            EnsureLocalCopy();
+            CopyNow();
+
+            if (undoGroup >= 0) Undo.CollapseUndoOperations(undoGroup);
+        }
+#endif
+        #endregion
 
 
 
@@ -672,22 +773,31 @@ namespace SHUU.Utils.Helpers
         private static readonly HashSet<ScriptLink> EditorLinks = new HashSet<ScriptLink>();
         private static readonly List<ScriptLink> EditorSyncBuffer = new List<ScriptLink>();
 
+        private static readonly Dictionary<MonoBehaviour, ScriptLink> LockOwners = new Dictionary<MonoBehaviour, ScriptLink>();
+        private static readonly List<MonoBehaviour> OrphanedLocks = new List<MonoBehaviour>();
+
         private static double nextEditorSync;
+        private static bool inspectorRebuildQueued;
 
 
         [InitializeOnLoadMethod]
         private static void HookEditorSync()
         {
             EditorApplication.update += EditorSyncTick;
-            EditorApplication.hierarchyChanged += ForceEditorResync;
+            EditorApplication.hierarchyChanged += ForceRemapResync;
+            EditorApplication.hierarchyChanged += ReleaseOrphanedLocks;
+            EditorApplication.projectChanged += ForceAssetSourceResync;
+            Undo.undoRedoPerformed += ForceEditorResync;
         }
 
         private static void EditorSyncTick()
         {
-            if (EditorLinks.Count == 0 || EditorApplication.isPlayingOrWillChangePlaymode) return;
+            if ((EditorLinks.Count == 0 && LockOwners.Count == 0) || EditorApplication.isPlayingOrWillChangePlaymode) return;
             if (EditorApplication.timeSinceStartup < nextEditorSync) return;
 
             nextEditorSync = EditorApplication.timeSinceStartup + EditorSyncInterval;
+
+            ReleaseOrphanedLocks();
 
             EditorLinks.RemoveWhere(link => link == null);
 
@@ -700,23 +810,104 @@ namespace SHUU.Utils.Helpers
         private static void ForceEditorResync()
         {
             foreach (ScriptLink link in EditorLinks)
-            {
-                if (link != null) link.lastSourceJson = null;
-            }
+                if (link != null) link.MarkForResync();
+        }
+
+        private static void ForceRemapResync()
+        {
+            foreach (ScriptLink link in EditorLinks)
+                if (link != null && link.remapLocalReferences) link.MarkForResync();
+        }
+
+        private static void ForceAssetSourceResync()
+        {
+            foreach (ScriptLink link in EditorLinks)
+                if (link != null && link.source != null && EditorUtility.IsPersistent(link.source)) link.MarkForResync();
+        }
+
+        private void MarkForResync()
+        {
+            lastSourceJson = null;
+            lastSourceDirtyCount = -1;
         }
 
 
         private void EditorSync()
         {
+            RefreshLock();
+
             if (mode != LinkMode.CopyValues || !HasValidSource || localCopy == null) return;
+
+            int sourceDirtyCount = EditorUtility.GetDirtyCount(source);
+            int copyDirtyCount = EditorUtility.GetDirtyCount(localCopy);
+
+            if (sourceDirtyCount == lastSourceDirtyCount && copyDirtyCount == lastCopyDirtyCount) return;
 
             string sourceJson = JsonUtility.ToJson(source);
 
-            if (sourceJson == lastSourceJson && JsonUtility.ToJson(localCopy) == lastCopyJson) return;
+            if (sourceJson == lastSourceJson && JsonUtility.ToJson(localCopy) == lastCopyJson)
+            {
+                lastSourceDirtyCount = sourceDirtyCount;
+                lastCopyDirtyCount = copyDirtyCount;
+
+                return;
+            }
 
             WriteCopy(sourceJson);
         }
+
+
+        private void ReleaseLock(MonoBehaviour copy)
+        {
+            if (LockOwners.TryGetValue(copy, out ScriptLink owner) && owner != null && owner != this && owner.lockedCopy == copy) return;
+
+            LockOwners.Remove(copy);
+
+            if (copy != null) SetLocked(copy, false);
+        }
+
+        private static void ReleaseOrphanedLocks()
+        {
+            OrphanedLocks.Clear();
+
+            foreach (KeyValuePair<MonoBehaviour, ScriptLink> pair in LockOwners)
+                if (pair.Key == null || pair.Value == null || pair.Value.lockedCopy != pair.Key) OrphanedLocks.Add(pair.Key);
+
+            foreach (MonoBehaviour copy in OrphanedLocks)
+            {
+                LockOwners.Remove(copy);
+
+                if (copy != null) SetLocked(copy, false);
+            }
+
+            OrphanedLocks.Clear();
+        }
+
+        private static void SetLocked(MonoBehaviour copy, bool locked)
+        {
+            HideFlags flags = locked ? copy.hideFlags | HideFlags.NotEditable : copy.hideFlags & ~HideFlags.NotEditable;
+
+            if (copy.hideFlags == flags) return;
+
+            copy.hideFlags = flags;
+
+            if (inspectorRebuildQueued) return;
+
+            inspectorRebuildQueued = true;
+            EditorApplication.delayCall += RebuildInspector;
+        }
+
+        private static void RebuildInspector()
+        {
+            inspectorRebuildQueued = false;
+
+            ActiveEditorTracker.sharedTracker.ForceRebuild();
+        }
 #endif
+        #endregion
+
+        #endregion
+        
         #endregion
     }
 

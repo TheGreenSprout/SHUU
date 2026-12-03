@@ -40,6 +40,14 @@ namespace SHUU.Utils.Helpers.ScriptableObjects
 
 
         #region Logic
+        public bool HasPath(string id)
+        {
+            if (lookup == null) OnEnable();
+
+            return !string.IsNullOrEmpty(id) && lookup != null && lookup.ContainsKey(id);
+        }
+
+
         public string GetPath(string id, string endPoint = null, bool ensureExists = false, bool? application_persistentDataPath_override = null, HashSet<string> visited = null)
         {
             if (lookup == null) OnEnable();

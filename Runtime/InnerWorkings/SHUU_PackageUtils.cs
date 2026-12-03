@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.IO;
 using UnityEngine;
 
 using SHUU.Utils.Helpers.ScriptableObjects;
@@ -18,6 +20,9 @@ namespace SHUU.InnerWorkings
                 return _pathsAsset;
             }
         }
+
+
+        private static readonly HashSet<string> WarnedMissingPaths = new();
 
 
         private static ScriptableObjectLoader _scriptableObjectLoader = null;
@@ -41,6 +46,7 @@ namespace SHUU.InnerWorkings
         {
             _pathsAsset = null;
             _scriptableObjectLoader = null;
+            WarnedMissingPaths.Clear();
         }
         #endregion
 
@@ -48,6 +54,22 @@ namespace SHUU.InnerWorkings
 
         #region Logic
         public static string GetPath(string id, string endPoint = null) => PathsAsset.GetPath(id, endPoint, true);
+
+
+        public static string ResolveFilePath(string folder, CustomFilePathsAsset pathsAsset, string pathID, string fileName, string owner)
+        {
+            if (!string.IsNullOrEmpty(folder)) return Path.Combine(Application.persistentDataPath, folder, fileName);
+
+
+            CustomFilePathsAsset asset = pathsAsset != null ? pathsAsset : PathsAsset;
+
+            if (asset != null && asset.HasPath(pathID)) return asset.GetPath(pathID, fileName, true);
+
+            if (WarnedMissingPaths.Add($"{owner}|{pathID}"))
+                Debug.LogWarning($"{owner}: The paths asset '{(asset != null ? asset.name : "none")}' has no '{pathID}' path, so the file goes straight into Application.persistentDataPath.");
+
+            return Path.Combine(Application.persistentDataPath, fileName);
+        }
 
         
         #if UNITY_EDITOR

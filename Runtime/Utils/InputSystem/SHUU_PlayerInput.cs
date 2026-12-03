@@ -4,6 +4,7 @@ using UnityEngine;
 using UnityEngine.InputSystem;
 
 using SHUU.Utils.Globals;
+using SHUU.Utils.Data;
 
 using static SHUU.Utils.Helpers.HandyFunctions;
 
@@ -71,6 +72,25 @@ namespace SHUU.Utils.InputSystem
         public event Action<SHUU_PlayerInput> onDeviceRegained;
         #endregion
 
+
+
+        #region Rebinding
+        [Tooltip("Full path of the file this player's binding changes get saved to. Empty = the file set in the Input System preferences, with \"_P\" + the player index added to its name.")]
+        [SerializeField] private string customBindingsFilePath = "";
+
+        private readonly List<AddedBindingData> addedBindings = new();
+        private bool bindingsLoaded;
+
+        public event Action<SHUU_PlayerInput> onBindingsChanged;
+
+
+        public string bindingsFilePath
+        {
+            get => !string.IsNullOrEmpty(customBindingsFilePath) ? customBindingsFilePath : BindingsHelper.DefaultFilePath($"_P{playerIndex}");
+            set => customBindingsFilePath = value;
+        }
+        #endregion
+
         #endregion
 
 
@@ -131,6 +151,12 @@ namespace SHUU.Utils.InputSystem
             StopRumble();
 
             OnPlayerLeft?.Invoke(this);
+        }
+
+
+        private void Start()
+        {
+            if (BindingsHelper.PersistBindings && !bindingsLoaded) LoadOverrides();
         }
 
 
@@ -521,67 +547,89 @@ namespace SHUU.Utils.InputSystem
 
 
 
-        /*
-        ⚠️‼️ AI ASSISTED SNIPPET
-
-        This snippet was written with the assistance of AI.
-        */
         #region Rebinding & Defaults
-        public string SaveOverrides() => playerInput?.actions?.SaveBindingOverridesAsJson();
 
-        public void LoadOverrides(string json)
+        #region Saving & Loading
+        public string GetBindingsJson() => BindingsHelper.ToJson(playerInput?.actions, addedBindings);
+
+
+        public string SaveOverrides()
         {
-            if (playerInput?.actions == null || string.IsNullOrEmpty(json)) return;
+            string json = GetBindingsJson();
 
-            playerInput.actions.LoadBindingOverridesFromJson(json);
+            BindingsHelper.WriteFile(bindingsFilePath, json, $"SHUU_PlayerInput [{playerIndex}]");
+
+            return json;
         }
 
+        public bool LoadOverrides()
+        {
+            if (!BindingsHelper.ReadFile(bindingsFilePath, out string json, $"SHUU_PlayerInput [{playerIndex}]")) return false;
+
+            return LoadOverrides(json);
+        }
+
+        public bool LoadOverrides(string json)
+        {
+            if (playerInput?.actions == null || string.IsNullOrEmpty(json)) return false;
+
+            bindingsLoaded = true;
+
+            if (!BindingsHelper.FromJson(playerInput.actions, addedBindings, json, $"SHUU_PlayerInput [{playerIndex}]")) return false;
+
+            onBindingsChanged?.Invoke(this);
+
+            return true;
+        }
+
+
+        public void DeleteSavedOverrides() => DataManager.DeleteFile(bindingsFilePath);
+
+
+        private void BindingsChanged()
+        {
+            if (BindingsHelper.PersistBindings) SaveOverrides();
+
+            onBindingsChanged?.Invoke(this);
+        }
+        #endregion
+
+
+        #region Changing Bindings
         public void ResetToDefaults(string mapName = null)
         {
             if (playerInput?.actions == null) return;
 
-            if (string.IsNullOrEmpty(mapName))
-            {
-                playerInput.actions.RemoveAllBindingOverrides();
-                return;
-            }
+            BindingsHelper.ResetToDefaults(playerInput.actions, addedBindings, mapName);
 
-            GetMap(mapName)?.RemoveAllBindingOverrides();
+            BindingsChanged();
         }
 
 
-        public string FindBindingConflict(string actionPath, string candidateControlPath, string bindingGroup = null)
+        public int AddBinding(string actionPath, string controlScheme = null, string path = "")
         {
             InputAction action = GetAction(actionPath);
-            if (action == null || string.IsNullOrEmpty(candidateControlPath)) return null;
+            if (action == null) return -1;
 
-            InputActionMap map = action.actionMap;
-            if (map == null) return null;
+            int index = BindingsHelper.AddBinding(playerInput.actions, addedBindings, action, controlScheme, path);
 
-            InputControl candidateControl = UnityEngine.InputSystem.InputSystem.FindControl(candidateControlPath);
-            if (candidateControl == null) return null;
+            BindingsChanged();
 
-
-            foreach (var otherAction in map.actions)
-            {
-                if (otherAction == action) continue;
-
-                foreach (var binding in otherAction.bindings)
-                {
-                    if (binding.isComposite || binding.isPartOfComposite) continue;
-                    if (!string.IsNullOrEmpty(bindingGroup) && !string.IsNullOrEmpty(binding.groups) && !binding.groups.Contains(bindingGroup)) continue;
-
-                    string boundPath = string.IsNullOrEmpty(binding.overridePath) ? binding.path : binding.overridePath;
-                    if (string.IsNullOrEmpty(boundPath)) continue;
-
-                    InputControl existingControl = UnityEngine.InputSystem.InputSystem.FindControl(boundPath);
-
-                    if (existingControl == candidateControl) return otherAction.name;
-                }
-            }
-
-            return null;
+            return index;
         }
+
+
+        public void ClearBinding(string actionPath, int bindingIndex)
+        {
+            if (BindingsHelper.ClearBinding(addedBindings, GetAction(actionPath), bindingIndex)) BindingsChanged();
+        }
+
+        public bool IsAddedBinding(string actionPath, int bindingIndex) => BindingsHelper.IsAddedBinding(addedBindings, GetAction(actionPath), bindingIndex);
+        #endregion
+
+
+        #region Interactive Rebinding
+        public string FindBindingConflict(string actionPath, string candidateControlPath, string bindingGroup = null) => BindingsHelper.FindBindingConflict(GetAction(actionPath), candidateControlPath, bindingGroup);
 
 
         public int GetCompositePartBindingIndex(string actionPath, CompositeBindPart part) => GetCompositePartBindingIndex(actionPath, GetEnumName(part));
@@ -603,64 +651,20 @@ namespace SHUU.Utils.InputSystem
 
         public InputActionRebindingExtensions.RebindingOperation StartInteractiveRebind(string actionPath, int bindingIndex, Action onComplete = null, Action onCancel = null, bool filterToCurrentScheme = true, Action<string> onConflict = null, bool blockOnConflict = false)
         {
-            InputAction action = GetAction(actionPath);
-            if (action == null) return null;
-
-            action.Disable();
-
-            var rebind = action.PerformInteractiveRebinding(bindingIndex);
-
-            string schemeFilter = null;
-
-            if (filterToCurrentScheme && playerInput?.actions != null && !string.IsNullOrEmpty(controlScheme))
+            var settings = new RebindSettings
             {
-                schemeFilter = controlScheme;
+                schemeFilter = filterToCurrentScheme ? controlScheme : null,
+                onConflict = onConflict,
+                conflictMode = blockOnConflict ? RebindConflictMode.Block : RebindConflictMode.Allow
+            };
 
-                InputControlScheme? scheme = playerInput.actions.FindControlScheme(controlScheme);
-
-                if (scheme.HasValue)
-                {
-                    foreach (var deviceRequirement in scheme.Value.deviceRequirements)
-                        rebind.WithControlsHavingToMatchPath(deviceRequirement.controlPath);
-                }
-            }
-
-            if (onConflict != null || blockOnConflict)
-            {
-                rebind.OnPotentialMatch(op =>
-                {
-                    var candidate = op.selectedControl;
-                    if (candidate == null) return;
-
-                    string conflictingAction = FindBindingConflict(actionPath, candidate.path, schemeFilter);
-
-                    if (conflictingAction != null)
-                    {
-                        onConflict?.Invoke(conflictingAction);
-
-                        if (blockOnConflict) return;
-                    }
-
-                    op.Complete();
-                });
-            }
-
-            rebind.OnComplete(op =>
-                {
-                    op.Dispose();
-                    action.Enable();
-                    onComplete?.Invoke();
-                })
-                .OnCancel(op =>
-                {
-                    op.Dispose();
-                    action.Enable();
-                    onCancel?.Invoke();
-                })
-                .Start();
-
-            return rebind;
+            return StartInteractiveRebind(actionPath, bindingIndex, settings, onComplete, onCancel);
         }
+
+        public InputActionRebindingExtensions.RebindingOperation StartInteractiveRebind(string actionPath, int bindingIndex, RebindSettings settings, Action onComplete = null, Action onCancel = null)
+            => BindingsHelper.StartInteractiveRebind(playerInput?.actions, addedBindings, GetAction(actionPath), bindingIndex, settings, BindingsChanged, onComplete, onCancel, $"SHUU_PlayerInput [{playerIndex}]");
+        #endregion
+
         #endregion
 
 

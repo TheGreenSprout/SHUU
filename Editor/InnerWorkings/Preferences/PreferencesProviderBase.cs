@@ -136,11 +136,7 @@ namespace SHUU._Editor.InnerWorkings.Preferences
                 DrawLabel(title, EditorStyles.boldLabel);
 
                 foreach (string propertyName in properties)
-                {
-                    SerializedProperty property = serializedObject.FindProperty(propertyName);
-
-                    if (property != null) DrawInputProperty(new GUIContent(property.displayName, property.tooltip), property);
-                }
+                    DrawProperty(propertyName);
             }, "box");
         }
 
@@ -153,14 +149,20 @@ namespace SHUU._Editor.InnerWorkings.Preferences
                 DrawLabel(title, EditorStyles.boldLabel);
 
                 foreach (string propertyName in properties)
-                {
-                    SerializedProperty property = serializedObject.FindProperty(propertyName);
-
-                    if (property != null) DrawInputProperty(new GUIContent(property.displayName, property.tooltip), property);
-                }
+                    DrawProperty(propertyName);
 
                 additionalLogic?.Invoke();
             }, "box");
+        }
+
+
+        protected SerializedProperty FindProperty(string propertyName) => serializedObject?.FindProperty(propertyName);
+
+        protected void DrawProperty(string propertyName)
+        {
+            SerializedProperty property = FindProperty(propertyName);
+
+            if (property != null) DrawInputProperty(new GUIContent(property.displayName, property.tooltip), property);
         }
 
 
