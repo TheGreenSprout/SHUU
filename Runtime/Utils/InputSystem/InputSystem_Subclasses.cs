@@ -4,6 +4,7 @@ using System.IO;
 using Newtonsoft.Json;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.Controls;
 
 using SHUU.Utils.Data;
 using SHUU.InnerWorkings;
@@ -594,6 +595,7 @@ namespace SHUU.Utils.InputSystem
 
             string bindingGroup = GetBindingGroup(asset, settings.schemeFilter);
             string previousPath = bindingIndex >= 0 ? action.bindings[bindingIndex].effectivePath : null;
+            bool isCompositePart = bindingIndex >= 0 && action.bindings[bindingIndex].isPartOfComposite;
 
             bool wasEnabled = action.enabled;
             bool clearRequested = false;
@@ -621,7 +623,7 @@ namespace SHUU.Utils.InputSystem
 
             rebind.OnPotentialMatch(op =>
             {
-                var candidate = op.selectedControl;
+                var candidate = isCompositePart ? PreferDirection(op) : op.selectedControl;
                 if (candidate == null) return;
 
                 if (settings.IsClearControl(candidate))
@@ -699,6 +701,30 @@ namespace SHUU.Utils.InputSystem
                 .Start();
 
             return rebind;
+        }
+
+
+        private static InputControl PreferDirection(InputActionRebindingExtensions.RebindingOperation op)
+        {
+            var candidate = op.selectedControl;
+            if (candidate == null || candidate.synthetic || candidate.parent is not Vector2Control parent) return candidate;
+
+            bool hasDirection = false;
+
+            foreach (var other in op.candidates)
+            {
+                if (other != candidate && other.synthetic && other.parent == parent)
+                {
+                    hasDirection = true;
+                    break;
+                }
+            }
+
+            if (!hasDirection) return candidate;
+
+            op.RemoveCandidate(candidate);
+
+            return op.selectedControl;
         }
         #endregion
     }
