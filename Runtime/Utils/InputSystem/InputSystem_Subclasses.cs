@@ -437,6 +437,54 @@ namespace SHUU.Utils.InputSystem
             int index = FindConflictingBinding(other, control, bindingGroup);
             if (index >= 0) other.ApplyBindingOverride(index, previousPath ?? string.Empty);
         }
+
+
+        private static int FindDuplicateBinding(InputAction action, int bindingIndex, InputControl control, string bindingGroup)
+        {
+            if (action == null || control == null || bindingIndex < 0 || bindingIndex >= action.bindings.Count) return -1;
+
+            var rebound = action.bindings[bindingIndex];
+            int composite = rebound.isPartOfComposite ? FindCompositeOf(action, bindingIndex) : -1;
+
+            for (int i = 0; i < action.bindings.Count; i++)
+            {
+                if (i == bindingIndex) continue;
+
+                var binding = action.bindings[i];
+
+                if (binding.isComposite || binding.isPartOfComposite != rebound.isPartOfComposite) continue;
+                if (rebound.isPartOfComposite && FindCompositeOf(action, i) != composite) continue;
+                if (!string.IsNullOrEmpty(bindingGroup) && !string.IsNullOrEmpty(binding.groups) && !binding.groups.Contains(bindingGroup)) continue;
+
+                string boundPath = binding.effectivePath;
+                if (string.IsNullOrEmpty(boundPath)) continue;
+
+                if (UnityEngine.InputSystem.InputSystem.FindControl(boundPath) == control) return i;
+            }
+
+            return -1;
+        }
+
+        private static int FindCompositeOf(InputAction action, int partIndex)
+        {
+            for (int i = partIndex; i >= 0; i--)
+                if (action.bindings[i].isComposite) return i;
+
+            return -1;
+        }
+
+
+        private static bool SwapDuplicate(InputAction action, int bindingIndex, string newPath, string previousPath, string bindingGroup)
+        {
+            InputControl control = UnityEngine.InputSystem.InputSystem.FindControl(newPath);
+
+            int index = FindDuplicateBinding(action, bindingIndex, control, bindingGroup);
+            if (index < 0) return false;
+
+            action.ApplyBindingOverride(index, previousPath ?? string.Empty);
+
+            return true;
+        }
         #endregion
 
 
@@ -483,19 +531,29 @@ namespace SHUU.Utils.InputSystem
             else if (!string.IsNullOrEmpty(settings.clearPath)) rebind.WithCancelingThrough(string.Empty);
 
 
-            if (settings.onConflict != null || settings.conflictMode == RebindConflictMode.Block)
+            rebind.OnPotentialMatch(op =>
             {
-                rebind.OnPotentialMatch(op =>
-                {
-                    var candidate = op.selectedControl;
-                    if (candidate == null) return;
+                var candidate = op.selectedControl;
+                if (candidate == null) return;
 
-                    if (settings.IsClearControl(candidate))
+                if (settings.IsClearControl(candidate))
+                {
+                    op.Complete();
+                    return;
+                }
+
+                if (FindDuplicateBinding(action, bindingIndex, candidate, bindingGroup) >= 0)
+                {
+                    settings.onConflict?.Invoke(action.name);
+
+                    if (settings.conflictMode != RebindConflictMode.Swap)
                     {
-                        op.Complete();
+                        op.RemoveCandidate(candidate);
                         return;
                     }
-
+                }
+                else
+                {
                     string conflictingAction = FindBindingConflict(action, candidate.path, bindingGroup);
 
                     if (conflictingAction != null)
@@ -508,10 +566,10 @@ namespace SHUU.Utils.InputSystem
                             return;
                         }
                     }
+                }
 
-                    op.Complete();
-                });
-            }
+                op.Complete();
+            });
 
 
             if (bindingIndex >= 0)
@@ -526,7 +584,7 @@ namespace SHUU.Utils.InputSystem
 
                     action.ApplyBindingOverride(bindingIndex, path);
 
-                    if (settings.conflictMode == RebindConflictMode.Swap) SwapConflict(action, path, previousPath, bindingGroup);
+                    if (settings.conflictMode == RebindConflictMode.Swap && !SwapDuplicate(action, bindingIndex, path, previousPath, bindingGroup)) SwapConflict(action, path, previousPath, bindingGroup);
                 });
             }
 
