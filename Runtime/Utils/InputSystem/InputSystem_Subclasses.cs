@@ -48,6 +48,7 @@ namespace SHUU.Utils.InputSystem
 
         public RebindConflictMode conflictMode = RebindConflictMode.Allow;
         public Action<string> onConflict;
+        public string[] conflictMaps;
 
         public string cancelPath;
 
@@ -475,84 +476,197 @@ namespace SHUU.Utils.InputSystem
 
 
         #region Conflicts
-        public static string FindBindingConflict(InputAction action, string candidateControlPath, string bindingGroup)
+        private struct Conflict
         {
-            if (action?.actionMap == null || string.IsNullOrEmpty(candidateControlPath)) return null;
+            public InputAction action;
+            public int index;
 
-            InputControl candidateControl = UnityEngine.InputSystem.InputSystem.FindControl(candidateControlPath);
-            if (candidateControl == null) return null;
+            public bool Found => action != null;
+        }
+
+        private enum BindingRole
+        {
+            Single,
+            ComboMain,
+            ComboModifier
+        }
 
 
-            foreach (var otherAction in action.actionMap.actions)
+        private static readonly string[] ModifierComposites = { "OneModifier", "TwoModifiers", "ButtonWithOneModifier", "ButtonWithTwoModifiers" };
+
+
+        public static string FindBindingConflict(InputAction action, string candidateControlPath, string bindingGroup, IList<string> conflictMaps = null)
+        {
+            if (action == null || string.IsNullOrEmpty(candidateControlPath)) return null;
+
+            InputControl control = UnityEngine.InputSystem.InputSystem.FindControl(candidateControlPath);
+
+            Conflict conflict = FindConflict(action, -1, control, bindingGroup, conflictMaps, false);
+
+            return conflict.Found ? ConflictName(action, conflict.action) : null;
+        }
+
+
+        private static Conflict FindConflict(InputAction action, int bindingIndex, InputControl control, string bindingGroup, IList<string> conflictMaps, bool includeSameAction)
+        {
+            if (action == null || control == null) return default;
+
+
+            var bindings = action.bindings;
+            int composite = bindingIndex >= 0 && bindingIndex < bindings.Count && bindings[bindingIndex].isPartOfComposite ? FindCompositeOf(action, bindingIndex) : -1;
+
+            if (composite >= 0)
             {
-                if (otherAction == action) continue;
-
-                if (FindConflictingBinding(otherAction, candidateControl, bindingGroup) >= 0) return otherAction.name;
+                for (int i = composite + 1; i < bindings.Count && bindings[i].isPartOfComposite; i++)
+                    if (i != bindingIndex && InGroup(bindings[i], bindingGroup) && BoundControl(bindings[i]) == control) return new Conflict { action = action, index = i };
             }
 
-            return null;
-        }
 
+            BindingRole role = BindingRole.Single;
+            InputControl main = null;
+            List<InputControl> modifiers = null;
 
-        private static int FindConflictingBinding(InputAction action, InputControl control, string bindingGroup)
-        {
-            for (int i = 0; i < action.bindings.Count; i++)
+            if (composite >= 0 && IsModifierComposite(bindings[composite]))
             {
-                var binding = action.bindings[i];
+                role = IsModifierPart(bindings[bindingIndex]) ? BindingRole.ComboModifier : BindingRole.ComboMain;
 
-                if (binding.isComposite || binding.isPartOfComposite) continue;
-                if (!string.IsNullOrEmpty(bindingGroup) && !string.IsNullOrEmpty(binding.groups) && !binding.groups.Contains(bindingGroup)) continue;
-
-                string boundPath = binding.effectivePath;
-                if (string.IsNullOrEmpty(boundPath)) continue;
-
-                if (UnityEngine.InputSystem.InputSystem.FindControl(boundPath) == control) return i;
+                ReadCombo(action, composite, bindingGroup, bindingIndex, control, out main, out modifiers);
+                if (main == null) return default;
             }
 
-            return -1;
-        }
 
-
-        private static void SwapConflict(InputAction action, string newPath, string previousPath, string bindingGroup)
-        {
-            string conflict = FindBindingConflict(action, newPath, bindingGroup);
-            if (conflict == null) return;
-
-
-            InputAction other = action.actionMap.FindAction(conflict);
-            InputControl control = UnityEngine.InputSystem.InputSystem.FindControl(newPath);
-            if (other == null || control == null) return;
-
-            int index = FindConflictingBinding(other, control, bindingGroup);
-            if (index >= 0) other.ApplyBindingOverride(index, previousPath ?? string.Empty);
-        }
-
-
-        private static int FindDuplicateBinding(InputAction action, int bindingIndex, InputControl control, string bindingGroup)
-        {
-            if (action == null || control == null || bindingIndex < 0 || bindingIndex >= action.bindings.Count) return -1;
-
-            var rebound = action.bindings[bindingIndex];
-            int composite = rebound.isPartOfComposite ? FindCompositeOf(action, bindingIndex) : -1;
-
-            for (int i = 0; i < action.bindings.Count; i++)
+            foreach (InputAction other in ActionsInScope(action, conflictMaps))
             {
-                if (i == bindingIndex) continue;
+                if (other == action && !includeSameAction) continue;
 
-                var binding = action.bindings[i];
+                var otherBindings = other.bindings;
 
-                if (binding.isComposite || binding.isPartOfComposite != rebound.isPartOfComposite) continue;
-                if (rebound.isPartOfComposite && FindCompositeOf(action, i) != composite) continue;
-                if (!string.IsNullOrEmpty(bindingGroup) && !string.IsNullOrEmpty(binding.groups) && !binding.groups.Contains(bindingGroup)) continue;
+                for (int i = 0; i < otherBindings.Count; i++)
+                {
+                    var binding = otherBindings[i];
 
-                string boundPath = binding.effectivePath;
-                if (string.IsNullOrEmpty(boundPath)) continue;
+                    if (binding.isComposite)
+                    {
+                        int last = LastPartOf(other, i);
 
-                if (UnityEngine.InputSystem.InputSystem.FindControl(boundPath) == control) return i;
+                        if (other == action && i == composite)
+                        {
+                            i = last;
+                            continue;
+                        }
+
+                        if (!IsModifierComposite(binding)) continue;
+
+
+                        ReadCombo(other, i, bindingGroup, -1, null, out InputControl otherMain, out List<InputControl> otherModifiers);
+
+                        if (otherMain != null)
+                        {
+                            if (role == BindingRole.Single && otherMain == control) return new Conflict { action = other, index = MainPartOf(other, i) };
+
+                            if (role != BindingRole.Single && otherMain == main && SameControls(modifiers, otherModifiers))
+                            {
+                                int target = role == BindingRole.ComboModifier ? ModifierPartBoundTo(other, i, control) : -1;
+
+                                return new Conflict { action = other, index = target >= 0 ? target : MainPartOf(other, i) };
+                            }
+                        }
+
+                        i = last;
+                        continue;
+                    }
+
+                    if (role == BindingRole.ComboModifier) continue;
+                    if (other == action && (i == bindingIndex || (composite >= 0 && binding.isPartOfComposite && FindCompositeOf(other, i) == composite))) continue;
+                    if (!InGroup(binding, bindingGroup)) continue;
+
+                    if (BoundControl(binding) == control) return new Conflict { action = other, index = i };
+                }
             }
 
-            return -1;
+            return default;
         }
+
+
+        private static IEnumerable<InputAction> ActionsInScope(InputAction action, IList<string> conflictMaps)
+        {
+            if (action.actionMap == null)
+            {
+                yield return action;
+                yield break;
+            }
+
+            foreach (InputAction other in action.actionMap.actions)
+                yield return other;
+
+            if (conflictMaps == null || action.actionMap.asset == null) yield break;
+
+            foreach (string mapName in conflictMaps)
+            {
+                InputActionMap map = action.actionMap.asset.FindActionMap(mapName);
+                if (map == null || map == action.actionMap) continue;
+
+                foreach (InputAction other in map.actions)
+                    yield return other;
+            }
+        }
+
+        private static string ConflictName(InputAction action, InputAction other) => other.actionMap == null || other.actionMap == action.actionMap ? other.name : $"{other.actionMap.name}/{other.name}";
+
+
+        private static InputControl BoundControl(InputBinding binding)
+        {
+            string path = binding.effectivePath;
+
+            return string.IsNullOrEmpty(path) ? null : UnityEngine.InputSystem.InputSystem.FindControl(path);
+        }
+
+        private static bool InGroup(InputBinding binding, string bindingGroup) => string.IsNullOrEmpty(bindingGroup) || string.IsNullOrEmpty(binding.groups) || binding.groups.Contains(bindingGroup);
+
+
+        private static bool IsModifierComposite(InputBinding composite)
+        {
+            string path = composite.path ?? string.Empty;
+            int parameters = path.IndexOf('(');
+            if (parameters >= 0) path = path.Substring(0, parameters);
+
+            foreach (string name in ModifierComposites)
+                if (string.Equals(path, name, StringComparison.OrdinalIgnoreCase)) return true;
+
+            return false;
+        }
+
+        private static bool IsModifierPart(InputBinding part) => part.name != null && part.name.StartsWith("modifier", StringComparison.OrdinalIgnoreCase);
+
+
+        private static void ReadCombo(InputAction action, int composite, string bindingGroup, int replacedIndex, InputControl replacement, out InputControl main, out List<InputControl> modifiers)
+        {
+            main = null;
+            modifiers = new List<InputControl>();
+
+            for (int i = composite + 1; i < action.bindings.Count && action.bindings[i].isPartOfComposite; i++)
+            {
+                var part = action.bindings[i];
+                if (!InGroup(part, bindingGroup)) continue;
+
+                InputControl control = i == replacedIndex ? replacement : BoundControl(part);
+                if (control == null) continue;
+
+                if (IsModifierPart(part)) modifiers.Add(control);
+                else main ??= control;
+            }
+        }
+
+        private static bool SameControls(List<InputControl> a, List<InputControl> b)
+        {
+            if (a.Count != b.Count) return false;
+
+            foreach (InputControl control in a)
+                if (!b.Contains(control)) return false;
+
+            return true;
+        }
+
 
         private static int FindCompositeOf(InputAction action, int partIndex)
         {
@@ -562,17 +676,29 @@ namespace SHUU.Utils.InputSystem
             return -1;
         }
 
-
-        private static bool SwapDuplicate(InputAction action, int bindingIndex, string newPath, string previousPath, string bindingGroup)
+        private static int LastPartOf(InputAction action, int composite)
         {
-            InputControl control = UnityEngine.InputSystem.InputSystem.FindControl(newPath);
+            int last = composite;
 
-            int index = FindDuplicateBinding(action, bindingIndex, control, bindingGroup);
-            if (index < 0) return false;
+            while (last + 1 < action.bindings.Count && action.bindings[last + 1].isPartOfComposite) last++;
 
-            action.ApplyBindingOverride(index, previousPath ?? string.Empty);
+            return last;
+        }
 
-            return true;
+        private static int MainPartOf(InputAction action, int composite)
+        {
+            for (int i = composite + 1; i < action.bindings.Count && action.bindings[i].isPartOfComposite; i++)
+                if (!IsModifierPart(action.bindings[i])) return i;
+
+            return composite + 1;
+        }
+
+        private static int ModifierPartBoundTo(InputAction action, int composite, InputControl control)
+        {
+            for (int i = composite + 1; i < action.bindings.Count && action.bindings[i].isPartOfComposite; i++)
+                if (IsModifierPart(action.bindings[i]) && BoundControl(action.bindings[i]) == control) return i;
+
+            return -1;
         }
         #endregion
 
@@ -632,29 +758,16 @@ namespace SHUU.Utils.InputSystem
                     return;
                 }
 
-                if (FindDuplicateBinding(action, bindingIndex, candidate, bindingGroup) >= 0)
-                {
-                    settings.onConflict?.Invoke(action.name);
+                Conflict conflict = FindConflict(action, bindingIndex, candidate, bindingGroup, settings.conflictMaps, true);
 
-                    if (settings.conflictMode != RebindConflictMode.Swap)
+                if (conflict.Found)
+                {
+                    settings.onConflict?.Invoke(ConflictName(action, conflict.action));
+
+                    if (settings.conflictMode == RebindConflictMode.Block || (conflict.action == action && settings.conflictMode != RebindConflictMode.Swap))
                     {
                         op.RemoveCandidate(candidate);
                         return;
-                    }
-                }
-                else
-                {
-                    string conflictingAction = FindBindingConflict(action, candidate.path, bindingGroup);
-
-                    if (conflictingAction != null)
-                    {
-                        settings.onConflict?.Invoke(conflictingAction);
-
-                        if (settings.conflictMode == RebindConflictMode.Block)
-                        {
-                            op.RemoveCandidate(candidate);
-                            return;
-                        }
                     }
                 }
 
@@ -672,9 +785,11 @@ namespace SHUU.Utils.InputSystem
                         return;
                     }
 
+                    Conflict conflict = settings.conflictMode == RebindConflictMode.Swap ? FindConflict(action, bindingIndex, op.selectedControl, bindingGroup, settings.conflictMaps, true) : default;
+
                     action.ApplyBindingOverride(bindingIndex, path);
 
-                    if (settings.conflictMode == RebindConflictMode.Swap && !SwapDuplicate(action, bindingIndex, path, previousPath, bindingGroup)) SwapConflict(action, path, previousPath, bindingGroup);
+                    if (conflict.Found) conflict.action.ApplyBindingOverride(conflict.index, previousPath ?? string.Empty);
                 });
             }
 
