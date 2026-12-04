@@ -618,6 +618,18 @@ namespace SHUU.Utils.InputSystem
             return index;
         }
 
+        public int AddCompositeBinding(string actionPath, string composite, IList<string> partNames, string controlScheme = null)
+        {
+            InputAction action = GetAction(actionPath);
+            if (action == null) return -1;
+
+            int index = BindingsHelper.AddCompositeBinding(playerInput.actions, addedBindings, action, controlScheme, composite, partNames);
+
+            BindingsChanged();
+
+            return index;
+        }
+
 
         public void ClearBinding(string actionPath, int bindingIndex)
         {

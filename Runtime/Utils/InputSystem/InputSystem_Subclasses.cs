@@ -85,6 +85,10 @@ namespace SHUU.Utils.InputSystem
         public string id;
         public string path;
         public string groups;
+
+        public string name;
+        public bool composite;
+        public bool part;
     }
 
 
@@ -289,11 +293,60 @@ namespace SHUU.Utils.InputSystem
             return FindBindingIndex(action, id.ToString());
         }
 
+        public static int AddCompositeBinding(InputActionAsset asset, List<AddedBindingData> added, InputAction action, string controlScheme, string composite, IList<string> partNames)
+        {
+            if (action == null || string.IsNullOrEmpty(composite) || partNames == null || partNames.Count == 0) return -1;
+
+
+            string groups = GetBindingGroup(asset, controlScheme);
+            string actionPath = GetActionPath(action);
+            Guid compositeId = Guid.NewGuid();
+
+            action.AddBinding(new InputBinding { path = composite, id = compositeId, isComposite = true });
+
+            added.Add(new AddedBindingData
+            {
+                action = actionPath,
+                id = compositeId.ToString(),
+                path = composite,
+                composite = true
+            });
+
+            foreach (string partName in partNames)
+            {
+                Guid partId = Guid.NewGuid();
+
+                action.AddBinding(new InputBinding { path = string.Empty, name = partName, groups = groups, id = partId, isPartOfComposite = true });
+
+                added.Add(new AddedBindingData
+                {
+                    action = actionPath,
+                    id = partId.ToString(),
+                    path = string.Empty,
+                    groups = groups,
+                    name = partName,
+                    part = true
+                });
+            }
+
+            return FindBindingIndex(action, compositeId.ToString());
+        }
+
 
         public static bool ClearBinding(List<AddedBindingData> added, InputAction action, int bindingIndex)
         {
             if (action == null || bindingIndex < 0 || bindingIndex >= action.bindings.Count) return false;
             if (action.bindings[bindingIndex].isComposite) return false;
+
+            if (action.bindings[bindingIndex].isPartOfComposite)
+            {
+                action.ApplyBindingOverride(bindingIndex, string.Empty);
+
+                int composite = FindCompositeOf(action, bindingIndex);
+                if (composite >= 0 && FindAddedBinding(added, action.bindings[composite].id.ToString()) >= 0 && ArePartsEmpty(action, composite)) RemoveComposite(added, action, composite);
+
+                return true;
+            }
 
 
             string id = action.bindings[bindingIndex].id.ToString();
@@ -346,7 +399,18 @@ namespace SHUU.Utils.InputSystem
                     continue;
                 }
 
-                if (FindBindingIndex(action, binding.id) < 0) action.AddBinding(new InputBinding { path = binding.path ?? string.Empty, groups = binding.groups, id = id });
+                if (FindBindingIndex(action, binding.id) < 0)
+                {
+                    action.AddBinding(new InputBinding
+                    {
+                        path = binding.path ?? string.Empty,
+                        groups = binding.groups,
+                        name = binding.name,
+                        id = id,
+                        isComposite = binding.composite,
+                        isPartOfComposite = binding.part
+                    });
+                }
 
                 added.Add(binding);
             }
@@ -368,6 +432,30 @@ namespace SHUU.Utils.InputSystem
             if (action == null || FindBindingIndex(action, id) < 0) return;
 
             action.ChangeBindingWithId(id).Erase();
+        }
+
+
+        private static bool ArePartsEmpty(InputAction action, int composite)
+        {
+            for (int i = composite + 1; i < action.bindings.Count && action.bindings[i].isPartOfComposite; i++)
+                if (!string.IsNullOrEmpty(action.bindings[i].effectivePath)) return false;
+
+            return true;
+        }
+
+        private static void RemoveComposite(List<AddedBindingData> added, InputAction action, int composite)
+        {
+            for (int i = composite + 1; i < action.bindings.Count && action.bindings[i].isPartOfComposite; i++)
+            {
+                int partIndex = FindAddedBinding(added, action.bindings[i].id.ToString());
+                if (partIndex >= 0) added.RemoveAt(partIndex);
+            }
+
+            string id = action.bindings[composite].id.ToString();
+            int addedIndex = FindAddedBinding(added, id);
+            if (addedIndex >= 0) added.RemoveAt(addedIndex);
+
+            EraseBinding(action, id);
         }
 
 
