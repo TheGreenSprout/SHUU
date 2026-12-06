@@ -25,7 +25,7 @@ namespace SHUU.Utils
 
 
         #region Main
-        private void Update()
+        protected virtual void Update()
         {
             if (isHovering || timer == null) return;
 

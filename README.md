@@ -66,8 +66,8 @@ Enjoy :D
 
 
 ***
-### + Current Version: 5.13.6
-### - Update Date: 04-12-2026
+### + Current Version: 5.13.7
+### - Update Date: 06-12-2026
 ### - Creation Date: 24-03-2025
 ***
 <br><br><br><br>
