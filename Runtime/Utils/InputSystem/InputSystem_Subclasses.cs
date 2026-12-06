@@ -59,6 +59,18 @@ namespace SHUU.Utils.InputSystem
     }
 
 
+    public struct BindingConflict
+    {
+        public InputAction action;
+        public int index;
+
+
+        public bool Found => action != null;
+
+        public string DisplayString => BindingsHelper.ConflictDisplayString(action, index);
+    }
+
+
     [Serializable]
     public class BindingsSaveData
     {
@@ -476,14 +488,6 @@ namespace SHUU.Utils.InputSystem
 
 
         #region Conflicts
-        private struct Conflict
-        {
-            public InputAction action;
-            public int index;
-
-            public bool Found => action != null;
-        }
-
         private enum BindingRole
         {
             Single,
@@ -501,15 +505,43 @@ namespace SHUU.Utils.InputSystem
 
             InputControl control = UnityEngine.InputSystem.InputSystem.FindControl(candidateControlPath);
 
-            Conflict conflict = FindConflict(action, -1, control, bindingGroup, conflictMaps, false);
+            BindingConflict conflict = FindConflict(action, -1, control, bindingGroup, conflictMaps, false);
 
             return conflict.Found ? ConflictName(action, conflict.action) : null;
         }
 
-
-        private static Conflict FindConflict(InputAction action, int bindingIndex, InputControl control, string bindingGroup, IList<string> conflictMaps, bool includeSameAction)
+        public static List<BindingConflict> FindBindingConflicts(InputAction action, int bindingIndex, string bindingGroup, IList<string> conflictMaps = null)
         {
-            if (action == null || control == null) return default;
+            List<BindingConflict> conflicts = new();
+
+            if (action != null && bindingIndex >= 0 && bindingIndex < action.bindings.Count) CollectConflicts(action, bindingIndex, BoundControl(action.bindings[bindingIndex]), bindingGroup, conflictMaps, true, conflicts, false);
+
+            return conflicts;
+        }
+
+
+        public static string ConflictDisplayString(InputAction action, int bindingIndex)
+        {
+            if (action == null || bindingIndex < 0 || bindingIndex >= action.bindings.Count) return string.Empty;
+
+            int composite = action.bindings[bindingIndex].isPartOfComposite ? FindCompositeOf(action, bindingIndex) : -1;
+
+            return action.GetBindingDisplayString(composite >= 0 && IsModifierComposite(action.bindings[composite]) ? composite : bindingIndex);
+        }
+
+
+        private static BindingConflict FindConflict(InputAction action, int bindingIndex, InputControl control, string bindingGroup, IList<string> conflictMaps, bool includeSameAction)
+        {
+            List<BindingConflict> found = new();
+
+            CollectConflicts(action, bindingIndex, control, bindingGroup, conflictMaps, includeSameAction, found, true);
+
+            return found.Count > 0 ? found[0] : default;
+        }
+
+        private static void CollectConflicts(InputAction action, int bindingIndex, InputControl control, string bindingGroup, IList<string> conflictMaps, bool includeSameAction, List<BindingConflict> results, bool firstOnly)
+        {
+            if (action == null || control == null) return;
 
 
             var bindings = action.bindings;
@@ -518,7 +550,12 @@ namespace SHUU.Utils.InputSystem
             if (composite >= 0)
             {
                 for (int i = composite + 1; i < bindings.Count && bindings[i].isPartOfComposite; i++)
-                    if (i != bindingIndex && InGroup(bindings[i], bindingGroup) && BoundControl(bindings[i]) == control) return new Conflict { action = action, index = i };
+                {
+                    if (i == bindingIndex || !InGroup(bindings[i], bindingGroup) || BoundControl(bindings[i]) != control) continue;
+
+                    results.Add(new BindingConflict { action = action, index = i });
+                    if (firstOnly) return;
+                }
             }
 
 
@@ -531,7 +568,6 @@ namespace SHUU.Utils.InputSystem
                 role = IsModifierPart(bindings[bindingIndex]) ? BindingRole.ComboModifier : BindingRole.ComboMain;
 
                 ReadCombo(action, composite, bindingGroup, bindingIndex, control, out main, out modifiers);
-                if (main == null) return default;
             }
 
 
@@ -562,13 +598,24 @@ namespace SHUU.Utils.InputSystem
 
                         if (otherMain != null)
                         {
-                            if (role == BindingRole.Single && otherMain == control) return new Conflict { action = other, index = MainPartOf(other, i) };
+                            int index = -1;
 
-                            if (role != BindingRole.Single && otherMain == main && SameControls(modifiers, otherModifiers))
+                            if (role == BindingRole.Single)
+                            {
+                                if (otherMain == control) index = MainPartOf(other, i);
+                                else if (otherModifiers.Contains(control)) index = ModifierPartBoundTo(other, i, control);
+                            }
+                            else if (main != null && otherMain == main && SameControls(modifiers, otherModifiers))
                             {
                                 int target = role == BindingRole.ComboModifier ? ModifierPartBoundTo(other, i, control) : -1;
 
-                                return new Conflict { action = other, index = target >= 0 ? target : MainPartOf(other, i) };
+                                index = target >= 0 ? target : MainPartOf(other, i);
+                            }
+
+                            if (index >= 0)
+                            {
+                                results.Add(new BindingConflict { action = other, index = index });
+                                if (firstOnly) return;
                             }
                         }
 
@@ -576,15 +623,15 @@ namespace SHUU.Utils.InputSystem
                         continue;
                     }
 
-                    if (role == BindingRole.ComboModifier) continue;
                     if (other == action && (i == bindingIndex || (composite >= 0 && binding.isPartOfComposite && FindCompositeOf(other, i) == composite))) continue;
                     if (!InGroup(binding, bindingGroup)) continue;
 
-                    if (BoundControl(binding) == control) return new Conflict { action = other, index = i };
+                    if (BoundControl(binding) != control) continue;
+
+                    results.Add(new BindingConflict { action = other, index = i });
+                    if (firstOnly) return;
                 }
             }
-
-            return default;
         }
 
 
@@ -758,7 +805,7 @@ namespace SHUU.Utils.InputSystem
                     return;
                 }
 
-                Conflict conflict = FindConflict(action, bindingIndex, candidate, bindingGroup, settings.conflictMaps, true);
+                BindingConflict conflict = FindConflict(action, bindingIndex, candidate, bindingGroup, settings.conflictMaps, true);
 
                 if (conflict.Found)
                 {
@@ -785,7 +832,7 @@ namespace SHUU.Utils.InputSystem
                         return;
                     }
 
-                    Conflict conflict = settings.conflictMode == RebindConflictMode.Swap ? FindConflict(action, bindingIndex, op.selectedControl, bindingGroup, settings.conflictMaps, true) : default;
+                    BindingConflict conflict = settings.conflictMode == RebindConflictMode.Swap ? FindConflict(action, bindingIndex, op.selectedControl, bindingGroup, settings.conflictMaps, true) : default;
 
                     action.ApplyBindingOverride(bindingIndex, path);
 

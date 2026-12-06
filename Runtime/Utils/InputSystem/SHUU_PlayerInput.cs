@@ -643,6 +643,8 @@ namespace SHUU.Utils.InputSystem
         #region Interactive Rebinding
         public string FindBindingConflict(string actionPath, string candidateControlPath, string bindingGroup = null) => BindingsHelper.FindBindingConflict(GetAction(actionPath), candidateControlPath, bindingGroup);
 
+        public List<BindingConflict> GetBindingConflicts(string actionPath, int bindingIndex, string scheme = null, IList<string> conflictMaps = null) => BindingsHelper.FindBindingConflicts(GetAction(actionPath), bindingIndex, BindingsHelper.GetBindingGroup(playerInput?.actions, scheme ?? controlScheme), conflictMaps);
+
 
         public int GetCompositePartBindingIndex(string actionPath, CompositeBindPart part) => GetCompositePartBindingIndex(actionPath, GetEnumName(part));
         public int GetCompositePartBindingIndex(string actionPath, string partName)

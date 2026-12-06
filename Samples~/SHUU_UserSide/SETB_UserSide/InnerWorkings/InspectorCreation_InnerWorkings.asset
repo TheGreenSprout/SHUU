@@ -75,6 +75,20 @@ MonoBehaviour:
       priority: 51
       unpack: 1
       addRectTransformUnderCanvas: 1
+  - key: SHUU_Tooltips_InspectorCreationAsset
+    data:
+    - path: SHUU/Tooltips/World Tooltip
+      prefab: {fileID: 4277752079106748741, guid: d58b2b9de457441cb0fb79adf3580f13, type: 3}
+      validateFunction: 0
+      priority: 52
+      unpack: 1
+      addRectTransformUnderCanvas: 1
+    - path: SHUU/Tooltips/UI Tooltip
+      prefab: {fileID: 5268381308307444847, guid: c350e57dee2d46d19c1d7fc9b7ebe837, type: 3}
+      validateFunction: 0
+      priority: 51
+      unpack: 1
+      addRectTransformUnderCanvas: 1
   - key: SHUU_DevConsole_InspectorCreationAsset
     data:
     - path: SHUU/DeveloperConsole

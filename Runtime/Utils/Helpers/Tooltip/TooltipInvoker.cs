@@ -1,7 +1,6 @@
 using UnityEngine;
 
 using Alchemy.Inspector;
-using SHUU.Utils.Globals;
 
 namespace SHUU.Utils
 {
@@ -9,54 +8,116 @@ namespace SHUU.Utils
     {
         #region Variables
         [Title("Tooltip Invoker")]
+        [SerializeField, TextArea] protected string message;
+
         [SerializeField, Min(0f)] protected float delay = 0.5f;
-        [SerializeField] protected ITooltip tooltip;
+        [SerializeField] protected bool ignoreTimeScale = true;
+
+        [Tooltip("The tooltip that shows the message. Empty = the default tooltip.")]
+        [SerializeField] protected MonoBehaviour tooltip;
 
 
 
         // Internal
-        private SHUU_Timer timer = null;
+        public static ITooltip DefaultTooltip { get; set; }
+
+
+        private float timer = -1f;
 
         private bool isHovering = false;
         private bool tooltipActive = false;
+
+
+
+        // Public API
+        public string Message
+        {
+            get => message;
+            set
+            {
+                message = value;
+
+                if (!tooltipActive) return;
+
+                if (string.IsNullOrEmpty(message)) Hide();
+                else Tooltip?.ShowTooltip(this);
+            }
+        }
+
+        public ITooltip Tooltip => tooltip is ITooltip own ? own : FallbackTooltip;
+
+        public bool IsShowing => tooltipActive;
+
+        protected virtual ITooltip FallbackTooltip => DefaultTooltip;
         #endregion
 
 
 
 
         #region Main
-        protected virtual void Update()
+#if UNITY_EDITOR
+        protected virtual void OnValidate()
         {
-            if (isHovering || timer == null) return;
-
-            timer.Cancel(true);
-            timer = null;
+            if (tooltip != null && tooltip is not ITooltip) tooltip = tooltip.GetComponent<ITooltip>() as MonoBehaviour;
         }
+#endif
 
 
-        protected void OnHover()
-        {
-            isHovering = true;
-
-            timer = SHUU_Time.Timer(delay, () => {
-                tooltip?.ShowTooltip();
-                tooltipActive = true;
-            });
-        }
-
-        protected void OnHoverEnd()
+        protected virtual void OnDisable()
         {
             isHovering = false;
 
-            if (tooltipActive)
-            {
-                tooltipActive = false;
-                tooltip?.HideTooltip();
-
-                timer.Cancel(true);
-                timer = null;
-            }
+            Hide();
         }
+
+
+        protected virtual void Update()
+        {
+            if (!isHovering || tooltipActive || timer < 0f) return;
+
+            timer -= ignoreTimeScale ? Time.unscaledDeltaTime : Time.deltaTime;
+
+            if (timer <= 0f) Show();
+        }
+
+
+        #region API
+        public void OnHover()
+        {
+            isHovering = true;
+            timer = delay;
+        }
+
+        public void OnHoverEnd()
+        {
+            isHovering = false;
+
+            Hide();
+        }
+
+
+        public void Show()
+        {
+            timer = -1f;
+
+            ITooltip target = Tooltip;
+            if (target == null || string.IsNullOrEmpty(message)) return;
+
+            tooltipActive = true;
+            target.ShowTooltip(this);
+        }
+
+        public void Hide()
+        {
+            timer = -1f;
+
+            if (!tooltipActive) return;
+
+            tooltipActive = false;
+            Tooltip?.HideTooltip(this);
+        }
+        #endregion
+
         #endregion
     }
 }

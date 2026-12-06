@@ -1,0 +1,29 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 72fad5228f8f5a84f91a35d9d9fae45e, type: 3}
+  m_Name: SHUU_Tooltips_InspectorCreationAsset
+  m_EditorClassIdentifier: Sprouts.ETB.Editor::SETB._CustomEditor.ScriptableObjects.InspectorCreationAssets
+  lastName: SHUU_Tooltips_InspectorCreationAsset
+  removeMethodsOnDelete: 1
+  data:
+  - path: SHUU/Tooltips/World Tooltip
+    prefab: {fileID: 4277752079106748741, guid: d58b2b9de457441cb0fb79adf3580f13, type: 3}
+    validateFunction: 0
+    priority: 52
+    unpack: 1
+    addRectTransformUnderCanvas: 1
+  - path: SHUU/Tooltips/UI Tooltip
+    prefab: {fileID: 5268381308307444847, guid: c350e57dee2d46d19c1d7fc9b7ebe837, type: 3}
+    validateFunction: 0
+    priority: 51
+    unpack: 1
+    addRectTransformUnderCanvas: 1

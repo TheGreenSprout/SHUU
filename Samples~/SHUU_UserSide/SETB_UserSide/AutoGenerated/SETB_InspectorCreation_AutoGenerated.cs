@@ -65,6 +65,24 @@ namespace SETB.UserSide
 		// <AUTO_GENERATED_END:SHUU_InspectorCreationAssets>
 	
 		
+		
+		
+		
+		
+		// <AUTO_GENERATED_START:SHUU_Tooltips_InspectorCreationAsset>
+		[MenuItem("GameObject/SHUU/Tooltips/World Tooltip", false, 52)]
+		private static void WorldTooltip(MenuCommand menuCommand)
+		{
+			InspectorCreation_InnerWorkings.instance?.CreatePrefabFromIndex("SHUU_Tooltips_InspectorCreationAsset", 0, menuCommand);
+		}
+		[MenuItem("GameObject/SHUU/Tooltips/UI Tooltip", false, 51)]
+		private static void UITooltip(MenuCommand menuCommand)
+		{
+			InspectorCreation_InnerWorkings.instance?.CreatePrefabFromIndex("SHUU_Tooltips_InspectorCreationAsset", 1, menuCommand);
+		}
+		// <AUTO_GENERATED_END:SHUU_Tooltips_InspectorCreationAsset>
+	
+		
 		// <AUTO_GENERATED_START:SHUU_DevConsole_InspectorCreationAsset>
 		[MenuItem("GameObject/SHUU/DeveloperConsole", false, 52)]
 		private static void DeveloperConsole(MenuCommand menuCommand)

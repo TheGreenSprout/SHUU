@@ -1,6 +1,6 @@
 {
   "name": "com.sproutinggames.sprouts.huu",
-  "version": "5.13.7",
+  "version": "5.13.9",
   "displayName": "SproutsHUU",
   "description": "A bunch of handy Unity things, all in a single package!",
   "dependencies": {
@@ -40,6 +40,11 @@
       "displayName": "Simple UIRing Mouse Cursor",
       "description": "Simple Mouse Cursor using UIRing.",
       "path": "Samples~/UIRing_MouseCursor"
+    },
+    {
+      "displayName": "Tooltips",
+      "description": "Premade easily customizable tooltips in-game tooltips.",
+      "path": "Samples~/Tooltips"
     },
     {
       "displayName": "Sample Scenes & Utils",
