@@ -835,14 +835,22 @@ namespace SHUU.Utils.Helpers
         protected virtual string resourcesPath => name;
         public static string ResourcesPath => instance != null ? instance.resourcesPath : GetResourcesPath();
 
+        protected static bool ResolvingPath { get; private set; }
+
         private static string CachedPath;
         private static string GetResourcesPath()
         {
             if (CachedPath != null) return CachedPath;
 
-            var temp = CreateInstance<T>();
-            CachedPath = temp.resourcesPath;
-            DestroyImmediate(temp);
+            ResolvingPath = true;
+            try
+            {
+                var temp = CreateInstance<T>();
+                temp.name = typeof(T).Name;
+                CachedPath = temp.resourcesPath;
+                DestroyImmediate(temp);
+            }
+            finally { ResolvingPath = false; }
 
             return CachedPath;
         }
@@ -854,6 +862,8 @@ namespace SHUU.Utils.Helpers
         #region Main
         protected virtual void OnEnable()
         {
+            if (ResolvingPath) return;
+
             if (instance != null && instance != this)
             {
                 if (SHUUPreferences_HandyClasses.Instance != null && SHUUPreferences_HandyClasses.Instance.singleton_debugLogEmission)
@@ -1359,12 +1369,19 @@ namespace SHUU.Utils.Helpers
         #region Main
         protected override void OnEnable()
         {
+            if (ResolvingPath) return;
+
             base.OnEnable();
 
             Load();
         }
 
-        protected virtual void OnDisable() => Save();
+        protected virtual void OnDisable()
+        {
+            if (ResolvingPath) return;
+
+            Save();
+        }
         #endregion
 
 
@@ -1419,6 +1436,8 @@ namespace SHUU.Utils.Helpers
         #region Main
         protected override void OnEnable()
         {
+            if (ResolvingPath) return;
+
             base.OnEnable();
 
             #if !UNITY_EDITOR
@@ -1428,6 +1447,8 @@ namespace SHUU.Utils.Helpers
 
         protected virtual void OnDisable()
         {
+            if (ResolvingPath) return;
+
             #if !UNITY_EDITOR
             Save();
             #endif
@@ -1501,6 +1522,8 @@ namespace SHUU.Utils.Helpers
         #region Main
         protected override void OnDisable()
         {
+            if (ResolvingPath) return;
+
             base.OnDisable();
 
             #if UNITY_EDITOR
