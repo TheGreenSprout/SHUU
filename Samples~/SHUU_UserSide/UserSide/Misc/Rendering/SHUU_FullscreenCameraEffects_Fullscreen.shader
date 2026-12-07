@@ -7,7 +7,9 @@ Shader "Custom/SHUU_FullscreenCameraEffects_Fullscreen"
         [Toggle] _EnableDither ("Enable Dither", Float) = 0
         [Toggle] _EnableBW ("Enable Black & White", Float) = 0
 
-        _PixelBlockSize("Virtual Pixel Rows", Float) = 270.0
+        _PixelSize ("Pixel Size", Range(1, 32)) = 3
+        [Toggle] _PixelSnap ("Snap To Whole Pixels", Float) = 1
+        _ReferenceHeight ("Reference Height", Float) = 1080
         [Range(2,64)] _ColorResolution ("Color Resolution", Float) = 8
         [Range(0,1)] _DitherStrength ("Dither Strength", Float) = 1.0
     }
@@ -52,7 +54,9 @@ Shader "Custom/SHUU_FullscreenCameraEffects_Fullscreen"
             float _EnableDither;
             float _EnableBW;
 
-            float _PixelBlockSize;
+            float _PixelSize;
+            float _PixelSnap;
+            float _ReferenceHeight;
             float _ColorResolution;
             float _DitherStrength;
 
@@ -66,22 +70,8 @@ Shader "Custom/SHUU_FullscreenCameraEffects_Fullscreen"
                 return float(r) / 64.0;
             }
 
-            float4 Frag(FSOutput i) : SV_Target
+            float4 Shade(float2 uv, float2 bayerPos)
             {
-                float2 uv = i.uv;
-                float blockSize = max(_ScreenParams.y / max(_PixelBlockSize, 1.0), 1.0);
-
-                float2 bayerPos = floor(i.positionCS.xy);
-
-                if (_EnablePixelate > 0.5)
-                {
-                    float2 blockIdx = floor(i.positionCS.xy / blockSize);
-                    float2 blockOrigin = blockIdx * blockSize;
-                    float2 blockCenter = floor(blockOrigin + blockSize * 0.5) + 0.5;
-                    uv = blockCenter / _ScreenParams.xy;
-                    bayerPos = blockIdx;
-                }
-
                 float4 col = SAMPLE_TEXTURE2D_X_LOD(_BlitTexture, sampler_BlitTexture, uv, 0);
 
                 if (_EnableBW > 0.5)
@@ -105,6 +95,31 @@ Shader "Custom/SHUU_FullscreenCameraEffects_Fullscreen"
                 }
 
                 return col;
+            }
+
+            float4 ShadeBlock(float2 blockIdx, float blockSize, float2 gridOffset)
+            {
+                float2 texel = clamp(floor((blockIdx + 0.5) * blockSize + gridOffset), 0.0, _ScreenParams.xy - 1.0);
+                return Shade((texel + 0.5) / _ScreenParams.xy, blockIdx + 8.0);
+            }
+
+            float4 Frag(FSOutput i) : SV_Target
+            {
+                if (_EnablePixelate < 0.5) return Shade(i.uv, floor(i.positionCS.xy));
+
+                float blockSize = max(_PixelSize * _ScreenParams.y / max(_ReferenceHeight, 1.0), 1.0);
+                if (_PixelSnap > 0.5) blockSize = round(blockSize);
+
+                float2 gridOffset = floor(fmod(_ScreenParams.xy, blockSize) * 0.5);
+
+                float2 blockPos = (i.positionCS.xy - gridOffset) / blockSize;
+                float2 seam = floor(blockPos + 0.5);
+                float2 weight = saturate((blockPos - seam) * blockSize + 0.5);
+
+                float4 bottom = lerp(ShadeBlock(seam - 1.0, blockSize, gridOffset), ShadeBlock(seam + float2(0.0, -1.0), blockSize, gridOffset), weight.x);
+                float4 top = lerp(ShadeBlock(seam + float2(-1.0, 0.0), blockSize, gridOffset), ShadeBlock(seam, blockSize, gridOffset), weight.x);
+
+                return lerp(bottom, top, weight.y);
             }
             ENDHLSL
         }

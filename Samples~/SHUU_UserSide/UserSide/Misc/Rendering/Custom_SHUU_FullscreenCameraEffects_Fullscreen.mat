@@ -39,7 +39,9 @@ Material:
     - _EnableColorRes: 1
     - _EnableDither: 1
     - _EnablePixelate: 1
-    - _PixelBlockSize: 187.87
+    - _PixelSize: 6
+    - _PixelSnap: 1
+    - _ReferenceHeight: 1080
     m_Colors:
     - _BlockCount: {r: 160, g: 90, b: 0, a: 0}
     - _BlockSize: {r: 0.00625, g: 0.0111, b: 0, a: 0}

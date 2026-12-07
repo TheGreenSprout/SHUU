@@ -148,7 +148,7 @@ namespace SHUU.UserSide.Addons.AudioSystem
         public SHUU_AudioInstance GetAudioInstance(SHUU_AudioInstance.Options options)
         {
             var instanceOptions = new SHUU_AudioInstance.Options(options);
-            instanceOptions.InheritOptions(options);
+            instanceOptions.InheritOptions(this.options);
             
             var ret = objectPool.Get();
             ret.Init(objectPool, instanceOptions);

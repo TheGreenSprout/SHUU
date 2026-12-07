@@ -479,6 +479,8 @@ namespace SHUU.UserSide.Addons.AudioSystem
 
             public void InheritOptions(Options options)
             {
+                if (options == null) return;
+
                 // Playback
                 if (!has_playOnAwake) playOnAwake = options.playOnAwake;
                 if (!has_loop) loop = options.loop;
