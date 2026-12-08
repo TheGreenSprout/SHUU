@@ -106,20 +106,23 @@ namespace SHUU.Utils.InputSystem
             SHUU_Time.OnUpdate += Update;
 
 
-            Hooks.Clear();
+            CleanupAllHooks();
             ContextStack.Clear();
 
             GamepadRumble.Clear();
             foreach (var pad in Gamepad.all)
                 GamepadRumble[pad.deviceId, pad] = false;
             
-            UnityEngine.InputSystem.InputSystem.onDeviceChange += (device, change) =>
-            {
-                if (device is not Gamepad pad) return;
+            UnityEngine.InputSystem.InputSystem.onDeviceChange -= OnDeviceChange;
+            UnityEngine.InputSystem.InputSystem.onDeviceChange += OnDeviceChange;
+        }
 
-                if (change == InputDeviceChange.Added) GamepadRumble[pad.deviceId, pad] = false;
-                else if (change == InputDeviceChange.Removed) GamepadRumble.Remove(pad.deviceId, pad);
-            };
+        private static void OnDeviceChange(InputDevice device, InputDeviceChange change)
+        {
+            if (device is not Gamepad pad) return;
+
+            if (change == InputDeviceChange.Added) GamepadRumble[pad.deviceId, pad] = false;
+            else if (change == InputDeviceChange.Removed) GamepadRumble.Remove(pad.deviceId, pad);
         }
 
 
