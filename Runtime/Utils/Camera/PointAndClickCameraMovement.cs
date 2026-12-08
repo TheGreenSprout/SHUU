@@ -20,22 +20,13 @@ public class PointAndClickCameraMovement : MonoBehaviour
 
     private float influence = 0f;
     private float targetInfluence = 1f;
-
-
-
-    private Vector2 screenCenter;
     #endregion
 
 
 
 
     #region Main
-    private void Awake()
-    {
-        screenCenter = new Vector2(Screen.width / 2f, Screen.height / 2f);
-
-        influence = 0f;
-    }
+    private void Awake() => influence = 0f;
 
 
     private void OnEnable()
@@ -107,6 +98,7 @@ public class PointAndClickCameraMovement : MonoBehaviour
         Vector2 mousePosition = Vector2.zero;
 #endif
 
+        Vector2 screenCenter = new Vector2(Screen.width, Screen.height) * 0.5f;
         Vector2 offset = (mousePosition - screenCenter) / screenCenter;
 
 
