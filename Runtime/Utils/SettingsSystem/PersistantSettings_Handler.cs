@@ -52,7 +52,13 @@ namespace SHUU.Utils.SettingsSystem
         private void SettingsUpdate(SettingsAtlas data, string mapName, string fieldKey)
         {
             if (settingsUpdate_dict == null) BuildDictionary();
-            if (data == null || mapName == null || fieldKey == null) return;
+            if (data == null) return;
+
+            if (mapName == null || fieldKey == null)
+            {
+                RunUpdates(data, mapName);
+                return;
+            }
 
             string key = CompositeKey(mapName, fieldKey);
             if (!settingsUpdate_dict.ContainsKey(data) || !settingsUpdate_dict[data].ContainsKey(key)) return;
@@ -93,6 +99,24 @@ namespace SHUU.Utils.SettingsSystem
 
         private static string CompositeKey(string mapName, string fieldKey) => $"{mapName}\0{fieldKey}";
 
+
+        private void RunUpdates(SettingsAtlas data, string mapName)
+        {
+            if (settingsUpdate == null) return;
+
+            foreach (var update in settingsUpdate)
+            {
+                if (update.settingsData != data || update.maps == null) continue;
+
+                foreach (var map in update.maps)
+                {
+                    if (map.items == null || (mapName != null && map.mapName != mapName)) continue;
+
+                    foreach (var item in map.items)
+                        item.updateEvent?.Invoke(data, map.mapName, item.field);
+                }
+            }
+        }
 
         private void RunUpdates(Func<SettingsUpdate_Item, bool> predicate)
         {
