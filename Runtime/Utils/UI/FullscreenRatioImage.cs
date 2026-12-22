@@ -50,10 +50,22 @@ namespace SHUU.Utils.UI
         {
             alignment.x = Mathf.Clamp01(alignment.x);
             alignment.y = Mathf.Clamp01(alignment.y);
-            
+
+            #if UNITY_EDITOR
+            UnityEditor.EditorApplication.delayCall -= DelayedValidate;
+            UnityEditor.EditorApplication.delayCall += DelayedValidate;
+            #endif
+        }
+
+        #if UNITY_EDITOR
+        private void DelayedValidate()
+        {
+            if (this == null) return;
+
             CacheReferences();
             Refresh(true);
         }
+        #endif
 
 
         private void OnTransformParentChanged()
